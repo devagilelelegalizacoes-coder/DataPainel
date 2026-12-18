@@ -22,6 +22,7 @@
       <div class="navbar-links">
         <a href="/dashboard" class="{{ 'nav-active' if path == '/dashboard' else '' }}">Dashboard</a>
         <a href="/consultas" class="{{ 'nav-active' if path.startswith('/consultas') else '' }}">Consultas</a>
+        <a href="/orcamento" class="{{ 'nav-active' if path.startswith('/orcamento') else '' }}">Orçamento</a>
         <a href="/creditos" class="{{ 'nav-active' if path.startswith('/creditos') else '' }}">Créditos</a>
         {% set nao_lidas = get_chat_nao_lidas(user) %}
         {% if user.is_operador or user.is_admin %}
@@ -58,6 +59,10 @@
   {% set alerta_saldo = alerta_saldo_apibrasil(user) if user else None %}
   {% if alerta_saldo %}
   <div class="container"><p class="alert alert-error" style="margin-top:12px;">⚠️ {{ alerta_saldo }} <a href="/admin/financeiro">Ver Financeiro</a></p></div>
+  {% endif %}
+  {% set alerta_uniao21 = alerta_saldo_uniao21(user) if user else None %}
+  {% if alerta_uniao21 %}
+  <div class="container"><p class="alert alert-error" style="margin-top:12px;">⚠️ {{ alerta_uniao21 }} <a href="/admin/financeiro">Ver Financeiro</a></p></div>
   {% endif %}
   <main class="container">
     {% block content %}{% endblock %}

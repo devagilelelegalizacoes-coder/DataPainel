@@ -291,6 +291,7 @@ def consulta_detalhe(request: Request, consulta_id: int):
             "tipo": tipo,
             "campos_principais": view.campos_principais,
             "secoes": view.secoes,
+            "json_tecnico": view.json_tecnico,
             "documentos": documentos,
         },
     )

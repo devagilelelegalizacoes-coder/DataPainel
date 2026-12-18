@@ -7,6 +7,17 @@ from typing import Optional, TypedDict
 import requests
 
 
+# Campos da conta da APIBrasil que nunca devem sair do backend (nem para tela, PDF ou banco).
+CAMPOS_CONTA = ("balance", "email", "user", "usuario", "token", "saldo", "password", "senha")
+
+
+def remover_campos_conta(body):
+    """Remove do topo da resposta os campos da conta. O saldo já foi lido antes, na sessão."""
+    if isinstance(body, dict):
+        return {k: v for k, v in body.items() if k not in CAMPOS_CONTA}
+    return body
+
+
 class BaseNacionalV2Payload(TypedDict):
     tipo: str
     placa: str
@@ -100,7 +111,7 @@ class BaseNacionalV2Service:
             error_code = body.get("error") or body.get("error_code")
             raise APIBrasilError(message, status_code=response.status_code, error_code=error_code)
 
-        return body
+        return remover_campos_conta(body)
 
 
 class SessaoAPIBrasil(requests.Session):

@@ -4,7 +4,7 @@ from typing import Optional, TypedDict
 
 import requests
 
-from apibrasil.base_nacional_v2 import sessao_apibrasil
+from apibrasil.base_nacional_v2 import remover_campos_conta, sessao_apibrasil
 
 from apibrasil.base_nacional_v2 import APIBrasilConfig, APIBrasilError, APIBrasilTimeoutError
 
@@ -74,4 +74,4 @@ class BaseEstadualService:
             error_code = body.get("error") or body.get("error_code")
             raise APIBrasilError(message, status_code=response.status_code, error_code=error_code)
 
-        return body
+        return remover_campos_conta(body)

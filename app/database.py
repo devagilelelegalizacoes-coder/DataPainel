@@ -142,6 +142,32 @@ CREATE TABLE IF NOT EXISTS consulta_documentos (
     created_at TIMESTAMP(0) NOT NULL DEFAULT (timezone('utc', now())),
     FOREIGN KEY (consulta_id) REFERENCES consultas (id)
 );
+
+CREATE TABLE IF NOT EXISTS placas_identificacao (
+    placa TEXT PRIMARY KEY,
+    renavam TEXT NOT NULL,
+    chassi TEXT,
+    dados_json TEXT NOT NULL DEFAULT '{}',
+    atualizado_em TIMESTAMP(0) NOT NULL DEFAULT (timezone('utc', now()))
+);
+
+CREATE TABLE IF NOT EXISTS orcamentos (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    placa TEXT NOT NULL,
+    renavam TEXT,
+    chassi TEXT,
+    documento TEXT,
+    status TEXT NOT NULL DEFAULT 'executando',
+    etapas_json TEXT NOT NULL DEFAULT '{}',
+    resultado_json TEXT NOT NULL DEFAULT '{}',
+    mensagem TEXT,
+    criado_em TIMESTAMP(0) NOT NULL DEFAULT (timezone('utc', now())),
+    finalizado_em TIMESTAMP(0),
+    FOREIGN KEY (user_id) REFERENCES users (id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_orcamentos_placa_status ON orcamentos (placa, status);
 """
 
 SCHEMA_STATEMENTS = [stmt.strip() for stmt in SCHEMA.split(";") if stmt.strip()]
@@ -189,7 +215,7 @@ SEED_TIPOS_CONSULTA = [
         "Base Nacional V2",
         "Dados completos do veículo, restrições e histórico junto à base nacional.",
         "🚗",
-        5,
+        13,
         "Placa",
         "Ex: ABC1234",
         1,
@@ -209,7 +235,7 @@ SEED_TIPOS_CONSULTA = [
         "Base Estadual",
         "Dados do veículo junto à base estadual de trânsito.",
         "🏛️",
-        5,
+        10,
         "Placa",
         "Ex: ABC1234",
         1,
@@ -219,7 +245,7 @@ SEED_TIPOS_CONSULTA = [
         "Gravame",
         "Consulta de gravame (financiamento/alienação) vinculado à placa.",
         "🔒",
-        5,
+        11,
         "Placa",
         "Ex: ABC1234",
         1,
@@ -229,7 +255,7 @@ SEED_TIPOS_CONSULTA = [
         "Analítico Veicular",
         "Relatório completo: FIPE, proprietário atual, histórico de KM, RENAJUD, RENAINF, roubo/furto e recall.",
         "🧾",
-        8,
+        49,
         "Placa",
         "Ex: ABC1234",
         1,
@@ -239,7 +265,7 @@ SEED_TIPOS_CONSULTA = [
         "Veicular Relatório",
         "Relatório em PDF com dados do veículo, FIPE e proprietário atual, com identidade visual personalizável.",
         "📄",
-        7,
+        4,
         "Placa",
         "Ex: ABC1234",
         1,
@@ -289,7 +315,7 @@ SEED_TIPOS_CONSULTA = [
         "CSV Completa",
         "Relatório do veículo pela placa: dados do veículo, proprietário atual, comunicação de venda, multas Renainf e bloqueios Renajud.",
         "🛡️",
-        5,
+        16,
         "Placa",
         "Ex: ABC1234",
         1,
@@ -473,6 +499,9 @@ def init_db() -> None:
         _ensure_column(conn, "configuracoes_sistema", "saldo_apibrasil_atualizado_em", "saldo_apibrasil_atualizado_em TIMESTAMP(0)")
         _ensure_column(conn, "configuracoes_sistema", "saldo_minimo_apibrasil_centavos", "saldo_minimo_apibrasil_centavos INTEGER NOT NULL DEFAULT 5000")
         _ensure_column(conn, "tipos_consulta", "custo_apibrasil_centavos", "custo_apibrasil_centavos INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "configuracoes_sistema", "saldo_uniao21_centavos", "saldo_uniao21_centavos INTEGER")
+        _ensure_column(conn, "configuracoes_sistema", "saldo_uniao21_atualizado_em", "saldo_uniao21_atualizado_em TIMESTAMP(0)")
+        _ensure_column(conn, "configuracoes_sistema", "saldo_minimo_uniao21_centavos", "saldo_minimo_uniao21_centavos INTEGER NOT NULL DEFAULT 5000")
         _seed_tipos_consulta(conn)
         _ensure_configuracoes(conn)
         _ensure_seed_row(conn, "nacional")

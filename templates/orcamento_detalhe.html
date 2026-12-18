@@ -1,0 +1,185 @@
+{% extends "base.html" %}
+{% block title %}Orçamento {{ orc.placa }} - {{ get_config().nome_sistema }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Orçamento {{ orc.placa }}</h1>
+  <p class="muted">
+    Consulta #{{ orc.id }} · criada em {{ orc.criado_em }}{% if user.is_admin %} · por {{ orc.usuario_nome }}{% endif %}
+    · <span class="badge {{ status_badge }}">{{ status_rotulo }}</span>
+  </p>
+  <p><a href="/orcamento">← Voltar ao histórico</a></p>
+</div>
+
+{% if orc.mensagem %}<p class="alert alert-error">{{ orc.mensagem }}</p>{% endif %}
+
+{% if orc.status == 'aguardando_renavam' %}
+<h2 class="section-title">Informe o Renavam</h2>
+<form method="post" action="/orcamento/{{ orc.id }}/continuar" class="admin-form">
+  <div class="admin-form-row">
+    <div>
+      <label>Renavam</label>
+      <input type="text" name="renavam" placeholder="Somente números" inputmode="numeric" required>
+    </div>
+    <div>
+      <label>Chassi (opcional)</label>
+      <input type="text" name="chassi" maxlength="17" style="text-transform: uppercase;">
+    </div>
+    <div>
+      <label>CPF ou CNPJ (opcional)</label>
+      <input type="text" name="documento" inputmode="numeric">
+    </div>
+    <div>
+      <button type="submit" class="btn-primary btn-sm">Continuar consulta</button>
+    </div>
+  </div>
+</form>
+{% endif %}
+
+{% if executando %}
+<p class="alert alert-info">Consulta em andamento. A tela se atualiza sozinha a cada 5 segundos.</p>
+<script>setTimeout(function () { location.reload(); }, 5000);</script>
+{% endif %}
+
+<h2 class="section-title">Etapas</h2>
+<div class="table-wrap">
+<table class="table">
+  <thead><tr><th>Etapa</th><th>Situação</th><th>Detalhe</th></tr></thead>
+  <tbody>
+    {% for e in etapas %}
+    <tr>
+      <td>{{ e.rotulo }}</td>
+      <td>
+        {% if e.status == 'ok' %}OK
+        {% elif e.status == 'falha' %}Falha
+        {% elif e.status == 'pulada' %}Pulada
+        {% elif e.status == 'consultando' %}Consultando…
+        {% else %}Aguardando{% endif %}
+      </td>
+      <td class="muted">{{ e.motivo or '' }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+
+{% if resumo %}
+{% if dados.alertas %}
+<h2 class="section-title">Alertas</h2>
+<ul>
+  {% for a in dados.alertas %}<li>{{ a }}</li>{% endfor %}
+</ul>
+{% endif %}
+
+<h2 class="section-title">Veículo e proprietário</h2>
+<div class="cards-row">
+  <div class="stat-card">
+    <span class="stat-label">Veículo</span>
+    <span class="stat-value">{{ veiculo.marca_modelo or '—' }}</span>
+    <span class="muted">{{ veiculo.ano or '' }}{% if veiculo.ano_modelo %} / {{ veiculo.ano_modelo }}{% endif %} {{ veiculo.cor or '' }}</span>
+    <span class="muted">{{ veiculo.municipio or '' }}{% if veiculo.uf %} - {{ veiculo.uf }}{% endif %}</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-label">Proprietário (SEFAZ)</span>
+    <span class="stat-value">{{ dados.proprietario.nome_sefaz or '—' }}</span>
+    <span class="muted">{{ documento_mascarado or 'Documento não informado' }}</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-label">Proprietário (DETRAN)</span>
+    <span class="stat-value">{{ dados.proprietario.nome_detran or '—' }}</span>
+  </div>
+</div>
+{% if dados.proprietario.divergente %}
+<p class="alert alert-error">Nome do proprietário diferente entre SEFAZ e DETRAN. Confira antes de seguir.</p>
+{% endif %}
+
+<h2 class="section-title">Nada consta e apreensão</h2>
+<div class="table-wrap">
+<table class="table">
+  <thead><tr><th>Item</th><th>Situação</th></tr></thead>
+  <tbody>
+    {% for i in dados.nada_consta_itens %}
+    <tr><td>{{ i.rotulo }}</td><td>{{ i.valor }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2 class="section-title">Débitos</h2>
+<div class="cards-row">
+  <div class="stat-card">
+    <span class="stat-label">IPVA</span>
+    <span class="stat-value">{{ brl(resumo.ipva_centavos) }}</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-label">GRT (taxas)</span>
+    <span class="stat-value">{{ brl(resumo.grt_centavos) }}</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-label">Multas transitadas</span>
+    <span class="stat-value">{{ brl(resumo.transitadas_centavos) }}</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-label">Total obrigatório</span>
+    <span class="stat-value">{{ brl(resumo.total_obrigatorio_centavos) }}</span>
+  </div>
+</div>
+
+{% if resumo.multas_transitadas %}
+<h3 class="section-title">Multas transitadas (somam no total)</h3>
+<div class="table-wrap">
+<table class="table">
+  <thead><tr><th>Auto</th><th>Tipo</th><th>Data</th><th>Órgão</th><th>Valor</th><th>Origem do valor</th></tr></thead>
+  <tbody>
+    {% for m in resumo.multas_transitadas %}
+    <tr>
+      <td>{{ m.auto }}</td><td>{{ m.tipo_status }}</td><td>{{ m.data_infracao or '' }}</td><td>{{ m.orgao or '' }}</td>
+      <td>{{ brl(m.valor_centavos) }}</td><td class="muted">{{ m.origem_valor }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
+{% if resumo.multas_nao_transitadas %}
+<h3 class="section-title">Multas não transitadas (fora do total)</h3>
+<div class="table-wrap">
+<table class="table">
+  <thead><tr><th>Auto</th><th>Tipo</th><th>Data</th><th>Órgão</th><th>Valor</th></tr></thead>
+  <tbody>
+    {% for m in resumo.multas_nao_transitadas %}
+    <tr>
+      <td>{{ m.auto }}</td><td>{{ m.tipo_status }}</td><td>{{ m.data_infracao or '' }}</td><td>{{ m.orgao or '' }}</td>
+      <td>{{ brl(m.valor_centavos) }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
+{% if resumo.somente_bradesco %}
+<h3 class="section-title">Multas só no Bradesco (DETRAN indisponível, fora do total)</h3>
+<div class="table-wrap">
+<table class="table">
+  <thead><tr><th>Auto</th><th>Valor</th></tr></thead>
+  <tbody>
+    {% for m in resumo.somente_bradesco %}
+    <tr><td>{{ m.auto }}</td><td>{{ brl(m.valor_centavos) }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
+<h2 class="section-title">Situação</h2>
+{% if resumo.situacao == 'parcial' %}
+<p class="alert alert-error"><strong>Parcial.</strong> Pendências:</p>
+<ul>
+  {% for p in resumo.pendencias %}<li>{{ p }}</li>{% endfor %}
+</ul>
+{% elif resumo.situacao == 'concluido' %}
+<p class="alert alert-info"><strong>Concluído.</strong> Todas as fontes necessárias foram consultadas.</p>
+{% endif %}
+{% endif %}
+{% endblock %}

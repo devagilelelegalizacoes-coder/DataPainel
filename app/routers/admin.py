@@ -1,3 +1,5 @@
+from urllib.parse import quote_plus
+
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from app.templates import templates
@@ -19,7 +21,15 @@ from app.financeiro import (
     total_custo_apibrasil_centavos,
     total_faturado_centavos,
 )
+from apibrasil.base_nacional_v2 import APIBrasilError
 from app.saldo_apibrasil import definir_minimo, definir_saldo_manual, get_saldo, parse_valor_brl
+from app.saldo_uniao21 import (
+    SaldoNaoEncontrado,
+    atualizar_saldo_da_api,
+    definir_minimo as definir_minimo_uniao21,
+    definir_saldo_manual as definir_saldo_manual_uniao21,
+    get_saldo as get_saldo_uniao21,
+)
 from app.pricing import (
     definir_preco_cliente,
     definir_preco_segmento,
@@ -406,6 +416,7 @@ def admin_financeiro_page(request: Request, erro: str | None = None, sucesso: st
             "creditos_em_aberto": total_creditos_em_aberto(),
             "resumo_tipos": resumo_por_tipo(),
             "saldo": get_saldo(),
+            "saldo_uniao21": get_saldo_uniao21(),
             "erro": erro,
             "sucesso": sucesso,
         },
@@ -429,4 +440,45 @@ def admin_apibrasil_saldo(request: Request, saldo_reais: str = Form(...), minimo
     definir_minimo(minimo)
     return RedirectResponse(
         url="/admin/financeiro?sucesso=Saldo+da+APIBrasil+atualizado", status_code=303
+    )
+
+
+@router.post("/admin/uniao21/saldo")
+def admin_uniao21_saldo(request: Request, saldo_reais: str = Form(...), minimo_reais: str = Form(...)):
+    user, redirect = _exigir_admin(request)
+    if redirect:
+        return redirect
+
+    saldo = parse_valor_brl(saldo_reais)
+    minimo = parse_valor_brl(minimo_reais)
+    if saldo is None or saldo < 0 or minimo is None or minimo < 0:
+        return RedirectResponse(
+            url="/admin/financeiro?erro=Informe+valores+v%C3%A1lidos+em+reais", status_code=303
+        )
+
+    definir_saldo_manual_uniao21(saldo)
+    definir_minimo_uniao21(minimo)
+    return RedirectResponse(
+        url="/admin/financeiro?sucesso=Saldo+da+Uni%C3%A3o+21+atualizado", status_code=303
+    )
+
+
+@router.post("/admin/uniao21/saldo/atualizar")
+def admin_uniao21_saldo_atualizar(request: Request):
+    user, redirect = _exigir_admin(request)
+    if redirect:
+        return redirect
+
+    try:
+        centavos = atualizar_saldo_da_api()
+    except SaldoNaoEncontrado as exc:
+        return RedirectResponse(url=f"/admin/financeiro?erro={quote_plus(str(exc))}", status_code=303)
+    except (RuntimeError, APIBrasilError) as exc:
+        return RedirectResponse(
+            url=f"/admin/financeiro?erro={quote_plus('Não foi possível consultar o saldo da União 21: ' + str(exc))}",
+            status_code=303,
+        )
+    return RedirectResponse(
+        url=f"/admin/financeiro?sucesso={quote_plus(f'Saldo da União 21 atualizado: R$ {centavos / 100:.2f}')}",
+        status_code=303,
     )
