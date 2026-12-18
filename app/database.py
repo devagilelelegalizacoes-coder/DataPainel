@@ -325,6 +325,56 @@ SEED_TIPOS_CONSULTA = [
         0,
     ),
     (
+        "apiplacas-basico",
+        "Básico (API Placas)",
+        "Dados básicos do veículo: marca/modelo, cor, ano, município e UF.",
+        "🪪",
+        1,
+        "Placa",
+        "Ex: ABC1234",
+        0,
+    ),
+    (
+        "apiplacas-chassi",
+        "Chassi (API Placas)",
+        "Número do chassi do veículo vinculado à placa.",
+        "🔢",
+        1,
+        "Placa",
+        "Ex: ABC1234",
+        0,
+    ),
+    (
+        "apiplacas-renavam",
+        "Renavam (API Placas)",
+        "Número do Renavam do veículo vinculado à placa.",
+        "🆔",
+        1,
+        "Placa",
+        "Ex: ABC1234",
+        0,
+    ),
+    (
+        "apiplacas-motor",
+        "Motor (API Placas)",
+        "Número do motor do veículo vinculado à placa.",
+        "⚙️",
+        1,
+        "Placa",
+        "Ex: ABC1234",
+        0,
+    ),
+    (
+        "apiplacas-motor-chassi",
+        "Motor + Chassi (API Placas)",
+        "Números do motor e do chassi do veículo vinculados à placa.",
+        "🔧",
+        1,
+        "Placa",
+        "Ex: ABC1234",
+        0,
+    ),
+    (
         "debitos-v4",
         "Débitos e Multas",
         "Consulta de IPVA, licenciamento, multas e outros débitos em aberto vinculados à placa.",
@@ -404,6 +454,11 @@ CAMPOS_INCLUIDOS = {
     "apiplacas-completa": "Dados básicos do veículo (marca/modelo, cor, ano, município, UF, origem, espécie, tipo, combustível)\nMotor e chassi\nRenavam",
     "apiplacas-basico-fipe": "Dados básicos do veículo (marca/modelo, cor, ano, município, UF)\nValor de referência FIPE",
     "apiplacas-fipe": "Valor de referência FIPE\nMarca, modelo, ano e código FIPE\nHistórico de valores por mês",
+    "apiplacas-basico": "Dados básicos do veículo (marca/modelo, cor, ano, município, UF)",
+    "apiplacas-chassi": "Número do chassi",
+    "apiplacas-renavam": "Número do Renavam",
+    "apiplacas-motor": "Número do motor",
+    "apiplacas-motor-chassi": "Número do motor\nNúmero do chassi",
     "leilao": "Análise de risco do veículo\nDados básicos do veículo\nHistórico de registros de leilão (comitente, data, condição)",
     "debitos-v4": "IPVA em aberto\nLicenciamento em aberto\nMultas detalhadas (data, local, valor, artigo, pontos)\nOutros débitos e restrições",
     "score-veicular": "Pontuação de risco do veículo\nParecer elaborado por um operador\nDocumento anexo (quando aplicável)",
@@ -486,6 +541,11 @@ def init_db() -> None:
         _ensure_seed_row(conn, "apiplacas-completa")
         _ensure_seed_row(conn, "apiplacas-basico-fipe")
         _ensure_seed_row(conn, "apiplacas-fipe")
+        _ensure_seed_row(conn, "apiplacas-basico")
+        _ensure_seed_row(conn, "apiplacas-chassi")
+        _ensure_seed_row(conn, "apiplacas-renavam")
+        _ensure_seed_row(conn, "apiplacas-motor")
+        _ensure_seed_row(conn, "apiplacas-motor-chassi")
         # Custo pago à APIBrasil por consulta (R$ 4,00). Só preenche se ainda estiver zerado,
         # para não sobrescrever um valor alterado pelo admin.
         conn.execute(
