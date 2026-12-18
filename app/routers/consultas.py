@@ -19,6 +19,7 @@ from app.credits import (
     get_documento_consulta,
     listar_consultas,
     listar_documentos_consulta,
+    marcar_consulta_manual_erro,
     registrar_consulta,
     salvar_documento_consulta,
 )
@@ -201,16 +202,26 @@ async def consultas_submit(
             erro = str(exc)
 
         if erro is None and tipo.manual:
-            consulta_id = registrar_consulta(
-                user_id=user["id"],
-                tipo=tipo.id,
-                placa=placa,
-                custo_creditos=custo,
-                status="pendente",
-                resultado_resumo="Aguardando atendimento de um operador",
-            )
-            await _salvar_documentos_consulta(consulta_id, tipo, arquivos)
-            return RedirectResponse(url=f"/consultas/historico/{consulta_id}", status_code=303)
+            # Se gravar o pedido ou os documentos falhar depois do débito, o crédito é devolvido.
+            consulta_id = None
+            try:
+                consulta_id = registrar_consulta(
+                    user_id=user["id"],
+                    tipo=tipo.id,
+                    placa=placa,
+                    custo_creditos=custo,
+                    status="pendente",
+                    resultado_resumo="Aguardando atendimento de um operador",
+                )
+                await _salvar_documentos_consulta(consulta_id, tipo, arquivos)
+            except Exception:
+                logger.exception("Falha ao registrar consulta manual %s", tipo.id)
+                estornar_creditos(user["id"], custo)
+                if consulta_id is not None:
+                    marcar_consulta_manual_erro(consulta_id, "Falha ao registrar o pedido")
+                erro = "Não foi possível registrar o pedido. Créditos estornados."
+            else:
+                return RedirectResponse(url=f"/consultas/historico/{consulta_id}", status_code=303)
 
         if erro is None:
             # Tudo que pode falhar antes de a consulta estar pronta fica dentro deste try.
