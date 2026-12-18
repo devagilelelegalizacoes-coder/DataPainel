@@ -275,6 +275,16 @@ SEED_TIPOS_CONSULTA = [
         0,
     ),
     (
+        "codigo-seguranca-documento",
+        "Código de Segurança (ATPV-e / CRLV)",
+        "Código de segurança do ATPV-e ou do CRLV do veículo, informado por um operador.",
+        "🔐",
+        4,
+        "Placa",
+        "Ex: ABC1234",
+        0,
+    ),
+    (
         "leilao",
         "Histórico de Leilão",
         "Verifica se o veículo já passou por leilão e detalhes do lote.",
@@ -407,6 +417,7 @@ CAMPOS_INCLUIDOS = {
     "leilao": "Análise de risco do veículo\nDados básicos do veículo\nHistórico de registros de leilão (comitente, data, condição)",
     "debitos-v4": "IPVA em aberto\nLicenciamento em aberto\nMultas detalhadas (data, local, valor, artigo, pontos)\nOutros débitos e restrições",
     "score-veicular": "Pontuação de risco do veículo\nParecer elaborado por um operador\nDocumento anexo (quando aplicável)",
+    "codigo-seguranca-documento": "Código de segurança do ATPV-e ou do CRLV\nInformado por um operador a partir do documento\nObservação do operador",
 }
 
 
@@ -493,5 +504,7 @@ def init_db() -> None:
         )
         _ensure_debitos_v4_migrado(conn)
         _ensure_tipo_manual(conn, "score-veicular")
+        _ensure_seed_row(conn, "codigo-seguranca-documento")
+        _ensure_tipo_manual(conn, "codigo-seguranca-documento")
         _ensure_campos_incluidos(conn)
         _ensure_admin_exists(conn)
