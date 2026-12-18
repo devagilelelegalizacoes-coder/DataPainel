@@ -56,7 +56,7 @@ class BaseNacionalV2Service:
         http_client: Optional[requests.Session] = None,
     ) -> None:
         self._config = config
-        self._http = http_client or requests.Session()
+        self._http = http_client or sessao_apibrasil()
 
     def consultar_placa(self, placa: str, homolog: bool = False) -> BaseNacionalV2Response:
         payload: BaseNacionalV2Payload = {
@@ -101,3 +101,33 @@ class BaseNacionalV2Service:
             raise APIBrasilError(message, status_code=response.status_code, error_code=error_code)
 
         return body
+
+
+class SessaoAPIBrasil(requests.Session):
+    """Sessão HTTP que acompanha o saldo de créditos da APIBrasil.
+
+    Cada resposta traz `balance`; guardamos esse valor para bloquear consultas antes de cobrar
+    o cliente quando o saldo não cobre o custo. Um 402 (saldo insuficiente) zera o saldo conhecido.
+    Falhas ao gravar o saldo nunca interrompem a consulta.
+    """
+
+    def post(self, url, *args, **kwargs):
+        response = super().post(url, *args, **kwargs)
+        try:
+            from app.saldo_apibrasil import parse_valor_brl, registrar_saldo_observado
+
+            if response.status_code == 402:
+                registrar_saldo_observado(0)
+            else:
+                body = response.json()
+                if isinstance(body, dict) and "balance" in body:
+                    centavos = parse_valor_brl(body["balance"])
+                    if centavos is not None:
+                        registrar_saldo_observado(centavos)
+        except Exception:  # noqa: BLE001 - monitoramento nunca deve quebrar a consulta
+            pass
+        return response
+
+
+def sessao_apibrasil() -> requests.Session:
+    return SessaoAPIBrasil()

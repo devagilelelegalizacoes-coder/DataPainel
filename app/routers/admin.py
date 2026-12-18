@@ -19,6 +19,7 @@ from app.financeiro import (
     total_custo_apibrasil_centavos,
     total_faturado_centavos,
 )
+from app.saldo_apibrasil import definir_minimo, definir_saldo_manual, get_saldo, parse_valor_brl
 from app.pricing import (
     definir_preco_cliente,
     definir_preco_segmento,
@@ -387,7 +388,7 @@ def admin_precos_cliente_excluir(
 
 
 @router.get("/admin/financeiro", response_class=HTMLResponse)
-def admin_financeiro_page(request: Request):
+def admin_financeiro_page(request: Request, erro: str | None = None, sucesso: str | None = None):
     user, redirect = _exigir_admin(request)
     if redirect:
         return redirect
@@ -404,5 +405,28 @@ def admin_financeiro_page(request: Request):
             "lucro_centavos": faturado - custo,
             "creditos_em_aberto": total_creditos_em_aberto(),
             "resumo_tipos": resumo_por_tipo(),
+            "saldo": get_saldo(),
+            "erro": erro,
+            "sucesso": sucesso,
         },
+    )
+
+
+@router.post("/admin/apibrasil/saldo")
+def admin_apibrasil_saldo(request: Request, saldo_reais: str = Form(...), minimo_reais: str = Form(...)):
+    user, redirect = _exigir_admin(request)
+    if redirect:
+        return redirect
+
+    saldo = parse_valor_brl(saldo_reais)
+    minimo = parse_valor_brl(minimo_reais)
+    if saldo is None or saldo < 0 or minimo is None or minimo < 0:
+        return RedirectResponse(
+            url="/admin/financeiro?erro=Informe+valores+v%C3%A1lidos+em+reais", status_code=303
+        )
+
+    definir_saldo_manual(saldo)
+    definir_minimo(minimo)
+    return RedirectResponse(
+        url="/admin/financeiro?sucesso=Saldo+da+APIBrasil+atualizado", status_code=303
     )

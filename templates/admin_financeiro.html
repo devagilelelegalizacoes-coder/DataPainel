@@ -6,6 +6,45 @@
   <p class="muted">1 crédito = R$ 1,00. Lucro = total faturado (pagamentos aprovados) menos o custo real das consultas executadas na APIBrasil.</p>
 </div>
 
+{% if erro %}<p class="alert alert-error">{{ erro }}</p>{% endif %}
+{% if sucesso %}<p class="alert alert-info">{{ sucesso }}</p>{% endif %}
+
+<h2 class="section-title">Saldo da APIBrasil</h2>
+<div class="cards-row">
+  <div class="stat-card">
+    <span class="stat-icon">🏦</span>
+    <span class="stat-label">Saldo na APIBrasil (último conhecido)</span>
+    {% if saldo.saldo_centavos is none %}
+    <span class="stat-value">Ainda não conhecido</span>
+    {% else %}
+    <span class="stat-value" style="color: {{ 'var(--error-text)' if saldo.saldo_centavos < saldo.minimo_centavos else 'var(--secondary-dark)' }};">R$ {{ "%.2f"|format(saldo.saldo_centavos / 100) }}</span>
+    {% endif %}
+    <span class="muted">{% if saldo.atualizado_em %}Atualizado em {{ saldo.atualizado_em }}{% else %}Será atualizado na primeira consulta.{% endif %}</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon">🔔</span>
+    <span class="stat-label">Alerta abaixo de</span>
+    <span class="stat-value">R$ {{ "%.2f"|format(saldo.minimo_centavos / 100) }}</span>
+  </div>
+</div>
+<p class="muted">Quando o saldo não cobre o custo de uma consulta, ela fica bloqueada <strong>antes</strong> de cobrar o cliente. Depois de recarregar a conta na APIBrasil, informe o novo saldo abaixo.</p>
+
+<form method="post" action="/admin/apibrasil/saldo" class="admin-form">
+  <div class="admin-form-row">
+    <div>
+      <label>Saldo atual na APIBrasil (R$)</label>
+      <input type="text" name="saldo_reais" placeholder="Ex: 250,00" required>
+    </div>
+    <div>
+      <label>Alertar abaixo de (R$)</label>
+      <input type="text" name="minimo_reais" value="{{ '%.2f'|format(saldo.minimo_centavos / 100) }}" required>
+    </div>
+    <div>
+      <button type="submit" class="btn-primary btn-sm">Salvar saldo</button>
+    </div>
+  </div>
+</form>
+
 <div class="cards-row">
   <div class="stat-card">
     <span class="stat-icon">💰</span>

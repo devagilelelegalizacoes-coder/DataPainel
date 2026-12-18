@@ -33,6 +33,8 @@ from apibrasil.base_nacional_v2 import (
     APIBrasilError,
     BaseNacionalV2Service,
 )
+from app.saldo_apibrasil import sem_saldo_para
+from apibrasil.apiplacas import ROTAS, ApiPlacasService, saldo_insuficiente_apiplacas
 from apibrasil.csv_completa import CsvCompletaService
 from apibrasil.debitos_v4 import DebitosV4Service
 from apibrasil.gravame import GravameService
@@ -49,6 +51,15 @@ def _resumo_veiculo(resultado: dict) -> str:
     if not view.campos_principais:
         return "Consulta concluída"
     return " · ".join(valor for _, valor in view.campos_principais[:3])
+
+
+def _sem_saldo_fornecedor(tipo) -> bool:
+    """Verifica, antes de cobrar o cliente, se o fornecedor da consulta tem saldo para executá-la."""
+    if tipo.custo_apibrasil_centavos <= 0:
+        return False
+    if tipo.id in ROTAS:
+        return saldo_insuficiente_apiplacas(tipo.custo_apibrasil_centavos)
+    return sem_saldo_para(tipo.custo_apibrasil_centavos)
 
 
 def _executar_consulta(tipo_id: str, valor: str) -> dict:
@@ -93,6 +104,9 @@ def _executar_consulta(tipo_id: str, valor: str) -> dict:
     if tipo_id == "csv-completa":
         service = CsvCompletaService(config)
         return service.consultar_placa(placa=valor, homolog=False)
+
+    if tipo_id in ROTAS:
+        return ApiPlacasService.from_env().consultar_placa(tipo_id, valor)
 
     if tipo_id == "debitos-v4":
         service = DebitosV4Service(config)
@@ -177,6 +191,9 @@ async def consultas_submit(
         for _, arq in zip(tipo.lista_documentos_exigidos, arquivos)
     ):
         erro = "Envie todos os documentos exigidos para esta consulta."
+    elif _sem_saldo_fornecedor(tipo):
+        # Checado antes de cobrar: o cliente não paga por uma consulta que a APIBrasil não vai executar.
+        erro = "Esta consulta está temporariamente indisponível. Nenhum crédito foi cobrado. Tente novamente mais tarde."
     else:
         try:
             debitar_creditos(user["id"], custo)

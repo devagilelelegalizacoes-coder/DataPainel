@@ -295,6 +295,36 @@ SEED_TIPOS_CONSULTA = [
         1,
     ),
     (
+        "apiplacas-completa",
+        "Consulta Completa (API Placas)",
+        "Dados básicos, motor, chassi e Renavam do veículo em uma única consulta.",
+        "🚙",
+        1,
+        "Placa",
+        "Ex: ABC1234",
+        0,
+    ),
+    (
+        "apiplacas-basico-fipe",
+        "Básico + FIPE (API Placas)",
+        "Dados básicos do veículo com valor de referência FIPE.",
+        "💲",
+        1,
+        "Placa",
+        "Ex: ABC1234",
+        0,
+    ),
+    (
+        "apiplacas-fipe",
+        "Tabela FIPE (API Placas)",
+        "Valor de referência FIPE do veículo e histórico de preços.",
+        "📈",
+        1,
+        "Placa",
+        "Ex: ABC1234",
+        0,
+    ),
+    (
         "debitos-v4",
         "Débitos e Multas",
         "Consulta de IPVA, licenciamento, multas e outros débitos em aberto vinculados à placa.",
@@ -371,6 +401,9 @@ CAMPOS_INCLUIDOS = {
     "veicular-agrupados": "Dados do veículo (agregados própria)\nTabela FIPE com histórico de preços\nProprietário atual",
     "agregados-propria": "Placa, chassi, marca/modelo, versão\nAno fabricação/modelo\nCor, combustível, motor\nUF e cidade de emplacamento",
     "csv-completa": "Identificação do veículo (placa, chassi, Renavam, ano, cor, município e UF)\nProprietário atual\nRestrições de roubo e furto\nLaudo CSV (quando disponível)\nMultas Renainf\nBloqueios judiciais Renajud\nRecall\nComunicação de venda\nPDF do relatório",
+    "apiplacas-completa": "Dados básicos do veículo (marca/modelo, cor, ano, município, UF, origem, espécie, tipo, combustível)\nMotor e chassi\nRenavam",
+    "apiplacas-basico-fipe": "Dados básicos do veículo (marca/modelo, cor, ano, município, UF)\nValor de referência FIPE",
+    "apiplacas-fipe": "Valor de referência FIPE\nMarca, modelo, ano e código FIPE\nHistórico de valores por mês",
     "leilao": "Análise de risco do veículo\nDados básicos do veículo\nHistórico de registros de leilão (comitente, data, condição)",
     "debitos-v4": "IPVA em aberto\nLicenciamento em aberto\nMultas detalhadas (data, local, valor, artigo, pontos)\nOutros débitos e restrições",
     "score-veicular": "Pontuação de risco do veículo\nParecer elaborado por um operador\nDocumento anexo (quando aplicável)",
@@ -436,6 +469,9 @@ def init_db() -> None:
         _ensure_column(conn, "tipos_consulta", "manual", "manual INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "tipos_consulta", "documentos_exigidos", "documentos_exigidos TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "tipos_consulta", "segmentos_visiveis", "segmentos_visiveis TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "configuracoes_sistema", "saldo_apibrasil_centavos", "saldo_apibrasil_centavos INTEGER")
+        _ensure_column(conn, "configuracoes_sistema", "saldo_apibrasil_atualizado_em", "saldo_apibrasil_atualizado_em TIMESTAMP(0)")
+        _ensure_column(conn, "configuracoes_sistema", "saldo_minimo_apibrasil_centavos", "saldo_minimo_apibrasil_centavos INTEGER NOT NULL DEFAULT 5000")
         _ensure_column(conn, "tipos_consulta", "custo_apibrasil_centavos", "custo_apibrasil_centavos INTEGER NOT NULL DEFAULT 0")
         _seed_tipos_consulta(conn)
         _ensure_configuracoes(conn)
@@ -447,6 +483,9 @@ def init_db() -> None:
         _ensure_seed_row(conn, "relatorio-veicular")
         _ensure_tipo_ativo(conn, "leilao")
         _ensure_seed_row(conn, "csv-completa")
+        _ensure_seed_row(conn, "apiplacas-completa")
+        _ensure_seed_row(conn, "apiplacas-basico-fipe")
+        _ensure_seed_row(conn, "apiplacas-fipe")
         # Custo pago à APIBrasil por consulta (R$ 4,00). Só preenche se ainda estiver zerado,
         # para não sobrescrever um valor alterado pelo admin.
         conn.execute(

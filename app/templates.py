@@ -3,6 +3,7 @@ from fastapi.templating import Jinja2Templates
 from app.chat import contar_conversas_nao_lidas, contar_nao_lidas_cliente
 from app.config_sistema import get_configuracoes
 from app.credits import contar_pendentes_manuais
+from app.saldo_apibrasil import mensagem_alerta_saldo
 
 templates = Jinja2Templates(directory="templates")
 templates.env.globals["get_config"] = get_configuracoes
@@ -24,3 +25,13 @@ def get_fila_pendentes(user: dict) -> int:
 
 
 templates.env.globals["get_fila_pendentes"] = get_fila_pendentes
+
+
+def alerta_saldo_apibrasil(user: dict | None) -> str | None:
+    """Aviso de saldo baixo na APIBrasil, mostrado só para administradores."""
+    if not user or not user["is_admin"]:
+        return None
+    return mensagem_alerta_saldo()
+
+
+templates.env.globals["alerta_saldo_apibrasil"] = alerta_saldo_apibrasil

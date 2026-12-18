@@ -55,6 +55,10 @@
   </a>
   {% endif %}
   {% endif %}
+  {% set alerta_saldo = alerta_saldo_apibrasil(user) if user else None %}
+  {% if alerta_saldo %}
+  <div class="container"><p class="alert alert-error" style="margin-top:12px;">⚠️ {{ alerta_saldo }} <a href="/admin/financeiro">Ver Financeiro</a></p></div>
+  {% endif %}
   <main class="container">
     {% block content %}{% endblock %}
   </main>

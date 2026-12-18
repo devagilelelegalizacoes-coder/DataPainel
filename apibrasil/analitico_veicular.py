@@ -4,6 +4,8 @@ from typing import Optional, TypedDict
 
 import requests
 
+from apibrasil.base_nacional_v2 import sessao_apibrasil
+
 from apibrasil.base_nacional_v2 import APIBrasilConfig, APIBrasilError, APIBrasilTimeoutError
 
 AnaliticoVeicularExtra = TypedDict(
@@ -77,7 +79,7 @@ class AnaliticoVeicularService:
         http_client: Optional[requests.Session] = None,
     ) -> None:
         self._config = config
-        self._http = http_client or requests.Session()
+        self._http = http_client or sessao_apibrasil()
 
     def consultar_placa(
         self,
