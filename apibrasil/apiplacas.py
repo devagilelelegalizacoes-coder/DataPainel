@@ -31,6 +31,11 @@ ROTAS = {
     "apiplacas-completa": "/completa/{placa}",
     "apiplacas-basico-fipe": "/basico-fipe/{placa}",
     "apiplacas-fipe": "/fipe/{placa}",
+    "apiplacas-basico": "/basico/{placa}",
+    "apiplacas-chassi": "/chassi/{placa}",
+    "apiplacas-renavam": "/renavam/{placa}",
+    "apiplacas-motor": "/motor/{placa}",
+    "apiplacas-motor-chassi": "/motor-chassi/{placa}",
 }
 
 
