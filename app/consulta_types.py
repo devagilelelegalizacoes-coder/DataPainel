@@ -65,7 +65,7 @@ def _row_to_type(row) -> ConsultaType:
 
 def get_consulta_type(tipo_id: str) -> ConsultaType | None:
     with db_session() as conn:
-        row = conn.execute("SELECT * FROM tipos_consulta WHERE id = ?", (tipo_id,)).fetchone()
+        row = conn.execute("SELECT * FROM tipos_consulta WHERE id = %s", (tipo_id,)).fetchone()
         return _row_to_type(row) if row else None
 
 
@@ -100,7 +100,7 @@ def criar_consulta_type(
             """
             INSERT INTO tipos_consulta
                 (id, nome, descricao, icone, custo_creditos, campo_label, campo_placeholder, disponivel, campos_incluidos, manual, documentos_exigidos, segmentos_visiveis, custo_apibrasil_centavos)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (id, nome, descricao, icone, custo_creditos, campo_label, campo_placeholder, int(disponivel), campos_incluidos, int(manual), documentos_exigidos, segmentos_visiveis, custo_apibrasil_centavos),
         )
@@ -126,10 +126,10 @@ def atualizar_consulta_type(
         conn.execute(
             """
             UPDATE tipos_consulta
-            SET nome = ?, descricao = ?, icone = ?, custo_creditos = ?,
-                campo_label = ?, campo_placeholder = ?, campos_incluidos = ?, manual = ?,
-                documentos_exigidos = ?, segmentos_visiveis = ?, custo_apibrasil_centavos = ?
-            WHERE id = ?
+            SET nome = %s, descricao = %s, icone = %s, custo_creditos = %s,
+                campo_label = %s, campo_placeholder = %s, campos_incluidos = %s, manual = %s,
+                documentos_exigidos = %s, segmentos_visiveis = %s, custo_apibrasil_centavos = %s
+            WHERE id = %s
             """,
             (nome, descricao, icone, custo_creditos, campo_label, campo_placeholder, campos_incluidos, int(manual), documentos_exigidos, segmentos_visiveis, custo_apibrasil_centavos, tipo_id),
         )
@@ -143,11 +143,11 @@ def _limitar_documentos_exigidos(documentos_exigidos: str) -> str:
 def alternar_disponibilidade(tipo_id: str) -> None:
     with db_session() as conn:
         conn.execute(
-            "UPDATE tipos_consulta SET disponivel = 1 - disponivel WHERE id = ?",
+            "UPDATE tipos_consulta SET disponivel = 1 - disponivel WHERE id = %s",
             (tipo_id,),
         )
 
 
 def excluir_consulta_type(tipo_id: str) -> None:
     with db_session() as conn:
-        conn.execute("DELETE FROM tipos_consulta WHERE id = ?", (tipo_id,))
+        conn.execute("DELETE FROM tipos_consulta WHERE id = %s", (tipo_id,))

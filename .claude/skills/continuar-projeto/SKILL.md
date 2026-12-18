@@ -1,11 +1,11 @@
 ---
 name: continuar-projeto
-description: Use ao adicionar/alterar funcionalidades neste projeto APIBrasil (FastAPI + SQLite) — novo tipo de consulta, telas, créditos, PDF, etc. Garante que a arquitetura e os padrões já estabelecidos sejam mantidos, sem reinventar ou quebrar o que já funciona. Acionar sempre que o pedido envolver "consulta", "crédito", "dashboard", "login", "PDF" ou qualquer arquivo em app/ ou apibrasil/ deste projeto.
+description: Use ao adicionar/alterar funcionalidades neste projeto APIBrasil (FastAPI + PostgreSQL) — novo tipo de consulta, telas, créditos, PDF, etc. Garante que a arquitetura e os padrões já estabelecidos sejam mantidos, sem reinventar ou quebrar o que já funciona. Acionar sempre que o pedido envolver "consulta", "crédito", "dashboard", "login", "PDF" ou qualquer arquivo em app/ ou apibrasil/ deste projeto.
 ---
 
 # Continuar o projeto APIBrasil sem alterar a base
 
-Este é um sistema web (FastAPI + Jinja2 + SQLite) que consome a API da APIBrasil para consultas
+Este é um sistema web (FastAPI + Jinja2 + PostgreSQL) que consome a API da APIBrasil para consultas
 veiculares, com login, sistema de créditos internos e histórico com página de detalhe + PDF.
 A arquitetura já está definida e testada — **siga os padrões abaixo em vez de criar uma abordagem nova**.
 
@@ -13,7 +13,7 @@ A arquitetura já está definida e testada — **siga os padrões abaixo em vez 
 
 - **Framework**: FastAPI (async), templates Jinja2 server-side (sem SPA/JS framework), sessão via
   `SessionMiddleware` (cookie assinado, `SESSION_SECRET_KEY` no `.env`).
-- **Banco**: SQLite puro (`sqlite3` da stdlib, sem ORM) em `data/app.db`. Migrações são feitas com
+- **Banco**: PostgreSQL 16 via `psycopg` 3 com pool (`psycopg_pool`), sem ORM. A conexão vem de `DATABASE_URL` no `.env`. Placeholders são `%s`. Migrações são feitas com
   `_ensure_column()` em [app/database.py](../../../app/database.py) — idempotente, roda no `startup`.
 - **Ambiente**: `venv/` local. Ative com `./venv/Scripts/python.exe` (Windows). Rode o servidor com:
   ```
@@ -28,13 +28,13 @@ A arquitetura já está definida e testada — **siga os padrões abaixo em vez 
 |---|---|
 | Integração HTTP com a APIBrasil (por endpoint) | `apibrasil/<nome>.py` |
 | Config/erros compartilhados da API | `apibrasil/base_nacional_v2.py` (`APIBrasilConfig`, `APIBrasilError`, `APIBrasilTimeoutError`) — reaproveitar, não duplicar |
-| Registro dos tipos de consulta (**SQLite**, não dict fixo) | `app/consulta_types.py` (tabela `tipos_consulta`: nome, descrição, ícone, custo, `disponivel`, `campos_incluidos`) |
+| Registro dos tipos de consulta (**tabela no banco**, não dict fixo) | `app/consulta_types.py` (tabela `tipos_consulta`: nome, descrição, ícone, custo, `disponivel`, `campos_incluidos`) |
 | Dispatcher que decide qual service chamar | `_executar_consulta()` em `app/routers/consultas.py` |
 | Créditos (débito/estorno/histórico) | `app/credits.py` |
 | Auth (bcrypt direto, **não passlib** — tem bug de compat com bcrypt 5.x) | `app/auth.py` |
 | Formatação genérica de resultado (detalhe + PDF) | `app/consulta_formatter.py` |
 | Geração de PDF | `app/pdf_report.py` |
-| Schema SQLite + seeds/migrações de `tipos_consulta` | `app/database.py` |
+| Schema PostgreSQL + seeds/migrações de `tipos_consulta` | `app/database.py` |
 | Templates | `templates/*.html`, estende `base.html` |
 | CSS único, tema claro/moderno, responsivo | `static/style.css` (variáveis em `:root`; paleta azul/verde/branco/cinza — `--primary` azul, `--secondary` verde, `--bg`/`--surface`/`--border` cinza/branco; breakpoints `@media (max-width: 900px)` tablet e `(max-width: 560px)` celular no final do arquivo — **todo componente novo precisa caber nesses dois breakpoints**, não só desktop) |
 | Menu hambúrguer (navbar em tablet/celular) | `templates/base.html` (`#navbar-toggle`, `#navbar-menu`) + `static/style.css` (`.navbar-toggle`/`.navbar-menu`, ativado em `@media (max-width: 900px)`) |
@@ -122,7 +122,7 @@ na mesma `consulta_detalhe.html` de sempre (branch por status, não template nov
   recebe `reload()` automático quando o usuário já está nela. `templates/operador.html` não tem mais
   polling próprio — depender do script global em `base.html` para não duplicar fetch/beep.
 - Conclusão aceita observação em texto e/ou upload de arquivo. **Arquivo é comprimido com
-  `gzip.compress()` antes de virar BLOB no SQLite** (colunas `anexo_blob`/`anexo_nome`/`anexo_tipo`/
+  `gzip.compress()` antes de virar BYTEA no PostgreSQL** (colunas `anexo_blob`/`anexo_nome`/`anexo_tipo`/
   `anexo_tamanho_original` em `consultas`) e descomprimido só na hora do download
   (`/consultas/historico/{id}/anexo`) — manter essa compressão em qualquer novo tipo de anexo, é o
   que evita o banco inchar.
@@ -340,7 +340,7 @@ padrão do card.
 ## Testando sem gastar créditos reais da APIBrasil
 
 A conta tem saldo real limitado — já foi zerada mais de uma vez testando a mesma placa repetidamente.
-Para validar UI/PDF sem chamar a API de verdade, inserir um resultado de exemplo direto no SQLite
+Para validar UI/PDF sem chamar a API de verdade, inserir um resultado de exemplo direto no PostgreSQL
 (`resultado_json` com um payload plausível) em vez de repetir consultas reais. Só chamar a API de
 verdade quando o teste exigir validar a integração em si. **Para testar fluxos que não são sobre a
 API em si** (créditos, preços, permissões, upload de documento) — usar sempre um tipo `manual=1`

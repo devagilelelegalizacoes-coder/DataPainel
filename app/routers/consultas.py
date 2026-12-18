@@ -1,5 +1,7 @@
 import gzip
 import json
+import logging
+
 from app.templates import templates
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
@@ -38,6 +40,7 @@ from apibrasil.veicular_agrupados import VeicularAgrupadosService
 from apibrasil.veicular_relatorio import VeicularRelatorioService
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 def _resumo_veiculo(resultado: dict) -> str:
@@ -188,21 +191,18 @@ async def consultas_submit(
             return RedirectResponse(url=f"/consultas/historico/{consulta_id}", status_code=303)
 
         if erro is None:
+            # Tudo que pode falhar antes de a consulta estar pronta fica dentro deste try.
+            # Qualquer exceção devolve o crédito; antes só APIBrasilError fazia isso.
             try:
                 resultado = _executar_consulta(tipo.id, placa)
-                consulta_id = registrar_consulta(
-                    user_id=user["id"],
-                    tipo=tipo.id,
-                    placa=placa,
-                    custo_creditos=custo,
-                    status="sucesso",
-                    resultado_resumo=_resumo_veiculo(resultado),
-                    resultado_json=json.dumps(resultado, ensure_ascii=False),
-                    custo_apibrasil_centavos=tipo.custo_apibrasil_centavos,
-                )
-                await _salvar_documentos_consulta(consulta_id, tipo, arquivos)
-                return RedirectResponse(url=f"/consultas/historico/{consulta_id}", status_code=303)
-            except APIBrasilError as exc:
+                resumo = _resumo_veiculo(resultado)
+                resultado_json = json.dumps(resultado, ensure_ascii=False)
+            except Exception as exc:
+                if isinstance(exc, APIBrasilError):
+                    mensagem = exc.message
+                else:
+                    logger.exception("Falha inesperada na consulta %s", tipo.id)
+                    mensagem = "falha inesperada ao consultar. Tente novamente em instantes"
                 estornar_creditos(user["id"], custo)
                 registrar_consulta(
                     user_id=user["id"],
@@ -210,9 +210,22 @@ async def consultas_submit(
                     placa=placa,
                     custo_creditos=0,
                     status="erro",
-                    erro_mensagem=exc.message,
+                    erro_mensagem=mensagem,
                 )
-                erro = f"Erro na consulta: {exc.message} (créditos estornados)"
+                erro = f"Erro na consulta: {mensagem} (créditos estornados)"
+            else:
+                consulta_id = registrar_consulta(
+                    user_id=user["id"],
+                    tipo=tipo.id,
+                    placa=placa,
+                    custo_creditos=custo,
+                    status="sucesso",
+                    resultado_resumo=resumo,
+                    resultado_json=resultado_json,
+                    custo_apibrasil_centavos=tipo.custo_apibrasil_centavos,
+                )
+                await _salvar_documentos_consulta(consulta_id, tipo, arquivos)
+                return RedirectResponse(url=f"/consultas/historico/{consulta_id}", status_code=303)
 
     user = get_user_by_id(user["id"])
     consultas = listar_consultas(user["id"], limit=20)

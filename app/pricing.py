@@ -9,7 +9,7 @@ def resolver_custo(user: dict, tipo) -> int:
     """
     with db_session() as conn:
         individual = conn.execute(
-            "SELECT custo_creditos FROM precos_clientes WHERE user_id = ? AND tipo_consulta_id = ?",
+            "SELECT custo_creditos FROM precos_clientes WHERE user_id = %s AND tipo_consulta_id = %s",
             (user["id"], tipo.id),
         ).fetchone()
         if individual is not None:
@@ -18,7 +18,7 @@ def resolver_custo(user: dict, tipo) -> int:
         tipo_profissional = user["tipo_profissional"] if "tipo_profissional" in user.keys() else None
         if tipo_profissional:
             segmento = conn.execute(
-                "SELECT custo_creditos FROM precos_segmento WHERE tipo_profissional = ? AND tipo_consulta_id = ?",
+                "SELECT custo_creditos FROM precos_segmento WHERE tipo_profissional = %s AND tipo_consulta_id = %s",
                 (tipo_profissional, tipo.id),
             ).fetchone()
             if segmento is not None:
@@ -49,7 +49,7 @@ def definir_preco_segmento(tipo_profissional: str, tipo_consulta_id: str, custo_
         conn.execute(
             """
             INSERT INTO precos_segmento (tipo_profissional, tipo_consulta_id, custo_creditos)
-            VALUES (?, ?, ?)
+            VALUES (%s, %s, %s)
             ON CONFLICT (tipo_profissional, tipo_consulta_id)
             DO UPDATE SET custo_creditos = excluded.custo_creditos
             """,
@@ -60,7 +60,7 @@ def definir_preco_segmento(tipo_profissional: str, tipo_consulta_id: str, custo_
 def excluir_preco_segmento(tipo_profissional: str, tipo_consulta_id: str) -> None:
     with db_session() as conn:
         conn.execute(
-            "DELETE FROM precos_segmento WHERE tipo_profissional = ? AND tipo_consulta_id = ?",
+            "DELETE FROM precos_segmento WHERE tipo_profissional = %s AND tipo_consulta_id = %s",
             (tipo_profissional, tipo_consulta_id),
         )
 
@@ -84,7 +84,7 @@ def definir_preco_cliente(user_id: int, tipo_consulta_id: str, custo_creditos: i
         conn.execute(
             """
             INSERT INTO precos_clientes (user_id, tipo_consulta_id, custo_creditos)
-            VALUES (?, ?, ?)
+            VALUES (%s, %s, %s)
             ON CONFLICT (user_id, tipo_consulta_id)
             DO UPDATE SET custo_creditos = excluded.custo_creditos
             """,
@@ -95,6 +95,6 @@ def definir_preco_cliente(user_id: int, tipo_consulta_id: str, custo_creditos: i
 def excluir_preco_cliente(user_id: int, tipo_consulta_id: str) -> None:
     with db_session() as conn:
         conn.execute(
-            "DELETE FROM precos_clientes WHERE user_id = ? AND tipo_consulta_id = ?",
+            "DELETE FROM precos_clientes WHERE user_id = %s AND tipo_consulta_id = %s",
             (user_id, tipo_consulta_id),
         )

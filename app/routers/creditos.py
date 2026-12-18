@@ -8,6 +8,7 @@ from app.payments import (
     PagamentoError,
     PagamentoService,
     confirmar_pagamento_aprovado,
+    pagamento_confere,
     get_pagamento,
     listar_pagamentos,
     marcar_pagamento_status,
@@ -75,30 +76,39 @@ def creditos_retorno(request: Request, payment_id: str | None = None, status: st
     mensagem = None
     sucesso = False
 
-    if external_reference:
+    if external_reference and external_reference.isdigit():
         pagamento = get_pagamento(int(external_reference))
         if pagamento and pagamento["user_id"] == user["id"]:
+            # A decisão vem somente da API do Mercado Pago. Os parâmetros `status` e `payment_id`
+            # da URL são digitáveis por qualquer pessoa, então nunca são usados como confirmação.
+            status_real = None
+            detalhe = None
             if payment_id:
                 try:
-                    config = MercadoPagoConfig.from_env()
-                    service = PagamentoService(config)
-                    detalhe = service.consultar_pagamento(payment_id)
+                    detalhe = PagamentoService(MercadoPagoConfig.from_env()).consultar_pagamento(payment_id)
                     status_real = detalhe.get("status")
                 except (PagamentoError, RuntimeError):
-                    status_real = status
-            else:
-                status_real = status
+                    status_real = None
 
-            if status_real == "approved":
-                confirmar_pagamento_aprovado(pagamento["id"], payment_id or "")
+            if status_real == "approved" and pagamento_confere(detalhe, pagamento):
+                if confirmar_pagamento_aprovado(pagamento["id"], payment_id):
+                    mensagem = f"Pagamento aprovado! {pagamento['creditos']} créditos adicionados à sua conta."
+                else:
+                    mensagem = "Este pagamento já foi creditado na sua conta."
                 sucesso = True
-                mensagem = f"Pagamento aprovado! {pagamento['creditos']} créditos adicionados à sua conta."
+            elif status_real == "approved":
+                mensagem = "Não foi possível confirmar os dados deste pagamento. Entre em contato com o suporte."
             elif status_real == "pending":
                 marcar_pagamento_status(pagamento["id"], "pendente", payment_id)
                 mensagem = "Pagamento pendente de confirmação. Assim que aprovado, os créditos serão adicionados."
-            else:
+            elif status_real:
                 marcar_pagamento_status(pagamento["id"], "recusado", payment_id)
                 mensagem = "Pagamento não foi aprovado. Tente novamente ou use outro método."
+            else:
+                mensagem = (
+                    "Não foi possível confirmar o pagamento agora. "
+                    "Os créditos serão liberados automaticamente assim que o Mercado Pago confirmar."
+                )
 
     user = get_user_by_id(user["id"])
     return templates.TemplateResponse(
@@ -123,7 +133,9 @@ async def creditos_webhook(request: Request):
             return {"status": "erro ao consultar pagamento"}
 
         external_reference = detalhe.get("external_reference")
-        if external_reference and detalhe.get("status") == "approved":
-            confirmar_pagamento_aprovado(int(external_reference), str(data_id))
+        if external_reference and str(external_reference).isdigit() and detalhe.get("status") == "approved":
+            pagamento = get_pagamento(int(external_reference))
+            if pagamento and pagamento_confere(detalhe, pagamento):
+                confirmar_pagamento_aprovado(pagamento["id"], str(data_id))
 
     return {"status": "ok"}

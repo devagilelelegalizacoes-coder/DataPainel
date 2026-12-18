@@ -1,10 +1,31 @@
 services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-datapainel}
+      POSTGRES_USER: ${POSTGRES_USER:-datapainel}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-datapainel} -d $${POSTGRES_DB:-datapainel}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   web:
     build: .
     ports:
       - "8000:80"
     env_file:
       - .env
-    volumes:
-      - ./data:/app/data
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-datapainel}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-datapainel}
+    depends_on:
+      db:
+        condition: service_healthy
     restart: unless-stopped
+
+volumes:
+  pgdata:

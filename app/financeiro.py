@@ -36,7 +36,7 @@ def resumo_por_tipo() -> list[dict]:
             FROM tipos_consulta t
             LEFT JOIN consultas c ON c.tipo = t.id AND c.status = 'sucesso'
             GROUP BY t.id
-            HAVING execucoes > 0
+            HAVING COUNT(c.id) > 0
             ORDER BY receita_centavos DESC
             """
         ).fetchall()

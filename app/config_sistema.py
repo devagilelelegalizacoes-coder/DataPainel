@@ -20,13 +20,13 @@ def get_configuracoes() -> dict:
 
 def atualizar_nome_sistema(nome: str) -> None:
     with db_session() as conn:
-        conn.execute("UPDATE configuracoes_sistema SET nome_sistema = ? WHERE id = 1", (nome,))
+        conn.execute("UPDATE configuracoes_sistema SET nome_sistema = %s WHERE id = 1", (nome,))
 
 
 def atualizar_logo_login(conteudo: bytes, tipo: str) -> None:
     with db_session() as conn:
         conn.execute(
-            "UPDATE configuracoes_sistema SET logo_login_blob = ?, logo_login_tipo = ? WHERE id = 1",
+            "UPDATE configuracoes_sistema SET logo_login_blob = %s, logo_login_tipo = %s WHERE id = 1",
             (gzip.compress(conteudo, compresslevel=6), tipo),
         )
 
@@ -34,7 +34,7 @@ def atualizar_logo_login(conteudo: bytes, tipo: str) -> None:
 def atualizar_favicon(conteudo: bytes, tipo: str) -> None:
     with db_session() as conn:
         conn.execute(
-            "UPDATE configuracoes_sistema SET favicon_blob = ?, favicon_tipo = ? WHERE id = 1",
+            "UPDATE configuracoes_sistema SET favicon_blob = %s, favicon_tipo = %s WHERE id = 1",
             (gzip.compress(conteudo, compresslevel=6), tipo),
         )
 

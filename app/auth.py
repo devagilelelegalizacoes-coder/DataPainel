@@ -19,7 +19,7 @@ def verify_password(password: str, password_hash: str) -> bool:
 def get_user_by_email(email: str) -> Optional[dict]:
     with db_session() as conn:
         row = conn.execute(
-            "SELECT * FROM users WHERE email = ?", (email,)
+            "SELECT * FROM users WHERE email = %s", (email,)
         ).fetchone()
         return dict(row) if row else None
 
@@ -27,7 +27,7 @@ def get_user_by_email(email: str) -> Optional[dict]:
 def get_user_by_id(user_id: int) -> Optional[dict]:
     with db_session() as conn:
         row = conn.execute(
-            "SELECT * FROM users WHERE id = ?", (user_id,)
+            "SELECT * FROM users WHERE id = %s", (user_id,)
         ).fetchone()
         return dict(row) if row else None
 
@@ -38,11 +38,11 @@ def create_user(name: str, email: str, password: str, initial_credits: int = 10)
         is_admin = 1 if total_usuarios == 0 else 0
         status = "aprovado" if is_admin else "pendente"
         cursor = conn.execute(
-            "INSERT INTO users (name, email, password_hash, credits, is_admin, status) VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO users (name, email, password_hash, credits, is_admin, status) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
             (name, email, hash_password(password), initial_credits, is_admin, status),
         )
-        user_id = cursor.lastrowid
-        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        user_id = cursor.fetchone()["id"]
+        row = conn.execute("SELECT * FROM users WHERE id = %s", (user_id,)).fetchone()
         return dict(row)
 
 
@@ -67,7 +67,8 @@ def criar_pre_cadastro(
             INSERT INTO users
                 (name, email, password_hash, credits, is_admin, status, tipo_profissional,
                  cnpj_ou_carteirinha, documento_blob, documento_nome, documento_tipo, aceite_termos_em)
-            VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, 0, %s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING id
             """,
             (
                 name,
@@ -83,8 +84,8 @@ def criar_pre_cadastro(
                 aceite_termos_em,
             ),
         )
-        user_id = cursor.lastrowid
-        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        user_id = cursor.fetchone()["id"]
+        row = conn.execute("SELECT * FROM users WHERE id = %s", (user_id,)).fetchone()
         return dict(row)
 
 
@@ -107,7 +108,7 @@ def listar_cadastros_rejeitados() -> list[dict]:
 def aprovar_cadastro(user_id: int, creditos_iniciais: int = 10) -> None:
     with db_session() as conn:
         conn.execute(
-            "UPDATE users SET status = 'aprovado', credits = credits + ?, motivo_rejeicao = NULL WHERE id = ?",
+            "UPDATE users SET status = 'aprovado', credits = credits + %s, motivo_rejeicao = NULL WHERE id = %s",
             (creditos_iniciais, user_id),
         )
 
@@ -115,7 +116,7 @@ def aprovar_cadastro(user_id: int, creditos_iniciais: int = 10) -> None:
 def rejeitar_cadastro(user_id: int, motivo: str) -> None:
     with db_session() as conn:
         conn.execute(
-            "UPDATE users SET status = 'rejeitado', motivo_rejeicao = ? WHERE id = ?",
+            "UPDATE users SET status = 'rejeitado', motivo_rejeicao = %s WHERE id = %s",
             (motivo, user_id),
         )
 
@@ -123,7 +124,7 @@ def rejeitar_cadastro(user_id: int, motivo: str) -> None:
 def get_documento_cadastro(user_id: int) -> Optional[dict]:
     with db_session() as conn:
         row = conn.execute(
-            "SELECT documento_blob, documento_nome, documento_tipo FROM users WHERE id = ?",
+            "SELECT documento_blob, documento_nome, documento_tipo FROM users WHERE id = %s",
             (user_id,),
         ).fetchone()
         if not row or not row["documento_blob"]:
@@ -154,9 +155,9 @@ def listar_usuarios() -> list[dict]:
 
 def alternar_operador(user_id: int) -> None:
     with db_session() as conn:
-        conn.execute("UPDATE users SET is_operador = 1 - is_operador WHERE id = ?", (user_id,))
+        conn.execute("UPDATE users SET is_operador = 1 - is_operador WHERE id = %s", (user_id,))
 
 
 def alternar_admin(user_id: int) -> None:
     with db_session() as conn:
-        conn.execute("UPDATE users SET is_admin = 1 - is_admin WHERE id = ?", (user_id,))
+        conn.execute("UPDATE users SET is_admin = 1 - is_admin WHERE id = %s", (user_id,))

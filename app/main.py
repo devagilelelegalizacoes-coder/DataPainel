@@ -6,7 +6,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.database import init_db
+from app.database import close_pool, init_db
 from app.routers import admin, auth, chat, consultas, creditos, dashboard, operador
 
 load_dotenv()
@@ -32,6 +32,11 @@ app.include_router(chat.router)
 @app.on_event("startup")
 def on_startup():
     init_db()
+
+
+@app.on_event("shutdown")
+def on_shutdown():
+    close_pool()
 
 
 @app.get("/health")

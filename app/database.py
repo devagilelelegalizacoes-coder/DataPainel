@@ -1,12 +1,15 @@
-import sqlite3
+import os
 from contextlib import contextmanager
-from pathlib import Path
 
-DB_PATH = Path(__file__).resolve().parent.parent / "data" / "app.db"
+import psycopg
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
+
+_pool: ConnectionPool | None = None
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id SERIAL PRIMARY KEY,
     name TEXT NOT NULL,
     email TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
@@ -16,20 +19,20 @@ CREATE TABLE IF NOT EXISTS users (
     status TEXT NOT NULL DEFAULT 'aprovado',
     tipo_profissional TEXT,
     cnpj_ou_carteirinha TEXT,
-    documento_blob BLOB,
+    documento_blob BYTEA,
     documento_nome TEXT,
     documento_tipo TEXT,
     aceite_termos_em TEXT,
     motivo_rejeicao TEXT,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at TIMESTAMP(0) NOT NULL DEFAULT (timezone('utc', now()))
 );
 
 CREATE TABLE IF NOT EXISTS configuracoes_sistema (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     nome_sistema TEXT NOT NULL DEFAULT 'DataPainel',
-    logo_login_blob BLOB,
+    logo_login_blob BYTEA,
     logo_login_tipo TEXT,
-    favicon_blob BLOB,
+    favicon_blob BYTEA,
     favicon_tipo TEXT
 );
 
@@ -47,26 +50,14 @@ CREATE TABLE IF NOT EXISTS tipos_consulta (
     documentos_exigidos TEXT NOT NULL DEFAULT '',
     segmentos_visiveis TEXT NOT NULL DEFAULT '',
     custo_apibrasil_centavos INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE IF NOT EXISTS consulta_documentos (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    consulta_id INTEGER NOT NULL,
-    nome_documento TEXT NOT NULL,
-    arquivo_nome TEXT NOT NULL,
-    arquivo_tipo TEXT,
-    arquivo_blob BLOB NOT NULL,
-    tamanho_original INTEGER,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    FOREIGN KEY (consulta_id) REFERENCES consultas (id)
+    created_at TIMESTAMP(0) NOT NULL DEFAULT (timezone('utc', now()))
 );
 
 CREATE TABLE IF NOT EXISTS precos_segmento (
     tipo_profissional TEXT NOT NULL,
     tipo_consulta_id TEXT NOT NULL,
     custo_creditos INTEGER NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at TIMESTAMP(0) NOT NULL DEFAULT (timezone('utc', now())),
     PRIMARY KEY (tipo_profissional, tipo_consulta_id),
     FOREIGN KEY (tipo_consulta_id) REFERENCES tipos_consulta (id)
 );
@@ -75,38 +66,38 @@ CREATE TABLE IF NOT EXISTS precos_clientes (
     user_id INTEGER NOT NULL,
     tipo_consulta_id TEXT NOT NULL,
     custo_creditos INTEGER NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at TIMESTAMP(0) NOT NULL DEFAULT (timezone('utc', now())),
     PRIMARY KEY (user_id, tipo_consulta_id),
     FOREIGN KEY (user_id) REFERENCES users (id),
     FOREIGN KEY (tipo_consulta_id) REFERENCES tipos_consulta (id)
 );
 
 CREATE TABLE IF NOT EXISTS mensagens_chat (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id SERIAL PRIMARY KEY,
     cliente_id INTEGER NOT NULL,
     autor_id INTEGER NOT NULL,
     autor_tipo TEXT NOT NULL,
     mensagem TEXT NOT NULL,
     lida_pelo_cliente INTEGER NOT NULL DEFAULT 0,
     lida_pelo_operador INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at TIMESTAMP(0) NOT NULL DEFAULT (timezone('utc', now())),
     FOREIGN KEY (cliente_id) REFERENCES users (id),
     FOREIGN KEY (autor_id) REFERENCES users (id)
 );
 
 CREATE TABLE IF NOT EXISTS ajustes_creditos (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id SERIAL PRIMARY KEY,
     user_id INTEGER NOT NULL,
     admin_id INTEGER NOT NULL,
     valor INTEGER NOT NULL,
     motivo TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at TIMESTAMP(0) NOT NULL DEFAULT (timezone('utc', now())),
     FOREIGN KEY (user_id) REFERENCES users (id),
     FOREIGN KEY (admin_id) REFERENCES users (id)
 );
 
 CREATE TABLE IF NOT EXISTS pagamentos (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id SERIAL PRIMARY KEY,
     user_id INTEGER NOT NULL,
     pacote_id TEXT NOT NULL,
     creditos INTEGER NOT NULL,
@@ -114,12 +105,12 @@ CREATE TABLE IF NOT EXISTS pagamentos (
     status TEXT NOT NULL DEFAULT 'pendente',
     mp_preference_id TEXT,
     mp_payment_id TEXT,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at TIMESTAMP(0) NOT NULL DEFAULT (timezone('utc', now())),
     FOREIGN KEY (user_id) REFERENCES users (id)
 );
 
 CREATE TABLE IF NOT EXISTS consultas (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id SERIAL PRIMARY KEY,
     user_id INTEGER NOT NULL,
     tipo TEXT NOT NULL DEFAULT 'base-nacional-v2',
     placa TEXT NOT NULL,
@@ -129,42 +120,67 @@ CREATE TABLE IF NOT EXISTS consultas (
     resultado_json TEXT,
     erro_mensagem TEXT,
     operador_id INTEGER,
-    atendido_em TEXT,
-    concluido_em TEXT,
-    anexo_blob BLOB,
+    atendido_em TIMESTAMP(0),
+    concluido_em TIMESTAMP(0),
+    anexo_blob BYTEA,
     anexo_nome TEXT,
     anexo_tipo TEXT,
     anexo_tamanho_original INTEGER,
     custo_apibrasil_centavos INTEGER,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at TIMESTAMP(0) NOT NULL DEFAULT (timezone('utc', now())),
     FOREIGN KEY (user_id) REFERENCES users (id),
     FOREIGN KEY (operador_id) REFERENCES users (id)
 );
+CREATE TABLE IF NOT EXISTS consulta_documentos (
+    id SERIAL PRIMARY KEY,
+    consulta_id INTEGER NOT NULL,
+    nome_documento TEXT NOT NULL,
+    arquivo_nome TEXT NOT NULL,
+    arquivo_tipo TEXT,
+    arquivo_blob BYTEA NOT NULL,
+    tamanho_original INTEGER,
+    created_at TIMESTAMP(0) NOT NULL DEFAULT (timezone('utc', now())),
+    FOREIGN KEY (consulta_id) REFERENCES consultas (id)
+);
 """
 
+SCHEMA_STATEMENTS = [stmt.strip() for stmt in SCHEMA.split(";") if stmt.strip()]
 
-def get_connection() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    return conn
+
+def get_pool() -> ConnectionPool:
+    """Pool de conexões PostgreSQL. Criado sob demanda para que o .env já esteja carregado."""
+    global _pool
+    if _pool is None:
+        url = os.getenv("DATABASE_URL")
+        if not url:
+            raise RuntimeError("DATABASE_URL não configurado no ambiente (.env)")
+        _pool = ConnectionPool(
+            url,
+            min_size=1,
+            max_size=10,
+            kwargs={"row_factory": dict_row},
+            open=True,
+        )
+    return _pool
+
+
+def close_pool() -> None:
+    global _pool
+    if _pool is not None:
+        _pool.close()
+        _pool = None
 
 
 @contextmanager
 def db_session():
-    conn = get_connection()
-    try:
+    """Entrega uma conexão com transação: commit ao sair sem erro, rollback em caso de exceção."""
+    with get_pool().connection() as conn:
         yield conn
-        conn.commit()
-    finally:
-        conn.close()
 
 
-def _ensure_column(conn: sqlite3.Connection, table: str, column: str, ddl: str) -> None:
-    existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
-    if column not in existing:
-        conn.execute(f"ALTER TABLE {table} ADD COLUMN {ddl}")
+def _ensure_column(conn: psycopg.Connection, table: str, column: str, ddl: str) -> None:
+    # Idempotente nativamente no PostgreSQL. 'column' fica na assinatura por compatibilidade com as chamadas existentes.
+    conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {ddl}")
 
 
 SEED_TIPOS_CONSULTA = [
@@ -281,22 +297,23 @@ SEED_TIPOS_CONSULTA = [
 ]
 
 
-def _seed_tipos_consulta(conn: sqlite3.Connection) -> None:
+def _seed_tipos_consulta(conn: psycopg.Connection) -> None:
     total = conn.execute("SELECT COUNT(*) AS n FROM tipos_consulta").fetchone()["n"]
     if total > 0:
         return
-    conn.executemany(
-        """
-        INSERT INTO tipos_consulta
-            (id, nome, descricao, icone, custo_creditos, campo_label, campo_placeholder, disponivel)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        SEED_TIPOS_CONSULTA,
-    )
+    with conn.cursor() as cur:
+        cur.executemany(
+            """
+            INSERT INTO tipos_consulta
+                (id, nome, descricao, icone, custo_creditos, campo_label, campo_placeholder, disponivel)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            SEED_TIPOS_CONSULTA,
+        )
 
 
-def _ensure_seed_row(conn: sqlite3.Connection, tipo_id: str) -> None:
-    existe = conn.execute("SELECT 1 FROM tipos_consulta WHERE id = ?", (tipo_id,)).fetchone()
+def _ensure_seed_row(conn: psycopg.Connection, tipo_id: str) -> None:
+    existe = conn.execute("SELECT 1 FROM tipos_consulta WHERE id = %s", (tipo_id,)).fetchone()
     if existe:
         return
     row = next((t for t in SEED_TIPOS_CONSULTA if t[0] == tipo_id), None)
@@ -305,23 +322,23 @@ def _ensure_seed_row(conn: sqlite3.Connection, tipo_id: str) -> None:
             """
             INSERT INTO tipos_consulta
                 (id, nome, descricao, icone, custo_creditos, campo_label, campo_placeholder, disponivel)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             """,
             row,
         )
 
 
-def _ensure_tipo_ativo(conn: sqlite3.Connection, tipo_id: str) -> None:
-    conn.execute("UPDATE tipos_consulta SET disponivel = 1 WHERE id = ?", (tipo_id,))
+def _ensure_tipo_ativo(conn: psycopg.Connection, tipo_id: str) -> None:
+    conn.execute("UPDATE tipos_consulta SET disponivel = 1 WHERE id = %s", (tipo_id,))
 
 
-def _ensure_tipo_manual(conn: sqlite3.Connection, tipo_id: str) -> None:
+def _ensure_tipo_manual(conn: psycopg.Connection, tipo_id: str) -> None:
     conn.execute(
-        "UPDATE tipos_consulta SET disponivel = 1, manual = 1 WHERE id = ?", (tipo_id,)
+        "UPDATE tipos_consulta SET disponivel = 1, manual = 1 WHERE id = %s", (tipo_id,)
     )
 
 
-def _ensure_debitos_v4_migrado(conn: sqlite3.Connection) -> None:
+def _ensure_debitos_v4_migrado(conn: psycopg.Connection) -> None:
     tem_novo = conn.execute("SELECT 1 FROM tipos_consulta WHERE id = 'debitos-v4'").fetchone()
     if tem_novo:
         return
@@ -349,30 +366,30 @@ CAMPOS_INCLUIDOS = {
 }
 
 
-def _ensure_campos_incluidos(conn: sqlite3.Connection) -> None:
+def _ensure_campos_incluidos(conn: psycopg.Connection) -> None:
     for tipo_id, campos in CAMPOS_INCLUIDOS.items():
         atual = conn.execute(
-            "SELECT campos_incluidos FROM tipos_consulta WHERE id = ?", (tipo_id,)
+            "SELECT campos_incluidos FROM tipos_consulta WHERE id = %s", (tipo_id,)
         ).fetchone()
         if atual is not None and not atual["campos_incluidos"]:
             conn.execute(
-                "UPDATE tipos_consulta SET campos_incluidos = ? WHERE id = ?",
+                "UPDATE tipos_consulta SET campos_incluidos = %s WHERE id = %s",
                 (campos, tipo_id),
             )
 
 
-def _ensure_admin_exists(conn: sqlite3.Connection) -> None:
+def _ensure_admin_exists(conn: psycopg.Connection) -> None:
     has_admin = conn.execute("SELECT COUNT(*) AS n FROM users WHERE is_admin = 1").fetchone()["n"]
     if has_admin:
         return
     primeiro = conn.execute("SELECT id FROM users ORDER BY id ASC LIMIT 1").fetchone()
     if primeiro:
         conn.execute(
-            "UPDATE users SET is_admin = 1, status = 'aprovado' WHERE id = ?", (primeiro["id"],)
+            "UPDATE users SET is_admin = 1, status = 'aprovado' WHERE id = %s", (primeiro["id"],)
         )
 
 
-def _ensure_configuracoes(conn: sqlite3.Connection) -> None:
+def _ensure_configuracoes(conn: psycopg.Connection) -> None:
     existe = conn.execute("SELECT 1 FROM configuracoes_sistema WHERE id = 1").fetchone()
     if not existe:
         conn.execute(
@@ -382,13 +399,14 @@ def _ensure_configuracoes(conn: sqlite3.Connection) -> None:
 
 def init_db() -> None:
     with db_session() as conn:
-        conn.executescript(SCHEMA)
+        for statement in SCHEMA_STATEMENTS:
+            conn.execute(statement)
         _ensure_column(conn, "consultas", "tipo", "tipo TEXT NOT NULL DEFAULT 'base-nacional-v2'")
         _ensure_column(conn, "consultas", "resultado_json", "resultado_json TEXT")
         _ensure_column(conn, "consultas", "operador_id", "operador_id INTEGER")
-        _ensure_column(conn, "consultas", "atendido_em", "atendido_em TEXT")
-        _ensure_column(conn, "consultas", "concluido_em", "concluido_em TEXT")
-        _ensure_column(conn, "consultas", "anexo_blob", "anexo_blob BLOB")
+        _ensure_column(conn, "consultas", "atendido_em", "atendido_em TIMESTAMP(0)")
+        _ensure_column(conn, "consultas", "concluido_em", "concluido_em TIMESTAMP(0)")
+        _ensure_column(conn, "consultas", "anexo_blob", "anexo_blob BYTEA")
         _ensure_column(conn, "consultas", "anexo_nome", "anexo_nome TEXT")
         _ensure_column(conn, "consultas", "anexo_tipo", "anexo_tipo TEXT")
         _ensure_column(conn, "consultas", "anexo_tamanho_original", "anexo_tamanho_original INTEGER")
@@ -398,7 +416,7 @@ def init_db() -> None:
         _ensure_column(conn, "users", "status", "status TEXT NOT NULL DEFAULT 'aprovado'")
         _ensure_column(conn, "users", "tipo_profissional", "tipo_profissional TEXT")
         _ensure_column(conn, "users", "cnpj_ou_carteirinha", "cnpj_ou_carteirinha TEXT")
-        _ensure_column(conn, "users", "documento_blob", "documento_blob BLOB")
+        _ensure_column(conn, "users", "documento_blob", "documento_blob BYTEA")
         _ensure_column(conn, "users", "documento_nome", "documento_nome TEXT")
         _ensure_column(conn, "users", "documento_tipo", "documento_tipo TEXT")
         _ensure_column(conn, "users", "aceite_termos_em", "aceite_termos_em TEXT")

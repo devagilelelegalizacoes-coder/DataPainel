@@ -76,24 +76,25 @@ def registrar_pagamento_pendente(user_id: int, creditos: int) -> int:
         cursor = conn.execute(
             """
             INSERT INTO pagamentos (user_id, pacote_id, creditos, valor_centavos, status)
-            VALUES (?, 'avulso', ?, ?, 'pendente')
+            VALUES (%s, 'avulso', %s, %s, 'pendente')
+            RETURNING id
             """,
             (user_id, creditos, creditos * CREDITO_CENTAVOS),
         )
-        return cursor.lastrowid
+        return cursor.fetchone()["id"]
 
 
 def atualizar_preference_id(pagamento_id: int, preference_id: str) -> None:
     with db_session() as conn:
         conn.execute(
-            "UPDATE pagamentos SET mp_preference_id = ? WHERE id = ?",
+            "UPDATE pagamentos SET mp_preference_id = %s WHERE id = %s",
             (preference_id, pagamento_id),
         )
 
 
 def get_pagamento(pagamento_id: int) -> dict | None:
     with db_session() as conn:
-        row = conn.execute("SELECT * FROM pagamentos WHERE id = ?", (pagamento_id,)).fetchone()
+        row = conn.execute("SELECT * FROM pagamentos WHERE id = %s", (pagamento_id,)).fetchone()
         return dict(row) if row else None
 
 
@@ -102,36 +103,59 @@ def listar_pagamentos(user_id: int, limit: int = 20) -> list[dict]:
         rows = conn.execute(
             """
             SELECT * FROM pagamentos
-            WHERE user_id = ?
+            WHERE user_id = %s
             ORDER BY created_at DESC
-            LIMIT ?
+            LIMIT %s
             """,
             (user_id, limit),
         ).fetchall()
         return [dict(row) for row in rows]
 
 
+def pagamento_confere(detalhe: dict, pagamento: dict) -> bool:
+    """Confere se o pagamento aprovado no Mercado Pago é o pedido local (mesma referência e mesmo valor)."""
+    if str(detalhe.get("external_reference")) != str(pagamento["id"]):
+        return False
+    valor_pago = detalhe.get("transaction_amount")
+    if valor_pago is None:
+        return False
+    return round(float(valor_pago) * 100) == pagamento["valor_centavos"]
+
+
 def confirmar_pagamento_aprovado(pagamento_id: int, mp_payment_id: str) -> bool:
-    """Credita o usuário e marca o pagamento como aprovado. Idempotente: retorna False se já processado."""
+    """Credita o usuário e marca o pagamento como aprovado. Retorna False se já foi processado.
+
+    O UPDATE só casa se o pedido ainda não estiver aprovado. Mesmo com retorno e webhook chegando
+    ao mesmo tempo, só uma transação altera a linha, então os créditos entram uma única vez.
+    """
     with db_session() as conn:
-        pagamento = conn.execute("SELECT * FROM pagamentos WHERE id = ?", (pagamento_id,)).fetchone()
-        if pagamento is None or pagamento["status"] == "aprovado":
+        pagamento = conn.execute(
+            """
+            UPDATE pagamentos
+            SET status = 'aprovado', mp_payment_id = %s
+            WHERE id = %s AND status <> 'aprovado'
+            RETURNING user_id, creditos
+            """,
+            (mp_payment_id, pagamento_id),
+        ).fetchone()
+        if pagamento is None:
             return False
 
         conn.execute(
-            "UPDATE pagamentos SET status = 'aprovado', mp_payment_id = ? WHERE id = ?",
-            (mp_payment_id, pagamento_id),
-        )
-        conn.execute(
-            "UPDATE users SET credits = credits + ? WHERE id = ?",
+            "UPDATE users SET credits = credits + %s WHERE id = %s",
             (pagamento["creditos"], pagamento["user_id"]),
         )
         return True
 
 
 def marcar_pagamento_status(pagamento_id: int, status: str, mp_payment_id: str | None = None) -> None:
+    """Atualiza o status, mas nunca altera um pagamento já aprovado."""
     with db_session() as conn:
         conn.execute(
-            "UPDATE pagamentos SET status = ?, mp_payment_id = COALESCE(?, mp_payment_id) WHERE id = ?",
+            """
+            UPDATE pagamentos
+            SET status = %s, mp_payment_id = COALESCE(%s, mp_payment_id)
+            WHERE id = %s AND status <> 'aprovado'
+            """,
             (status, mp_payment_id, pagamento_id),
         )

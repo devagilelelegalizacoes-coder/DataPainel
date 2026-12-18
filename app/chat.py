@@ -9,11 +9,12 @@ def enviar_mensagem(cliente_id: int, autor_id: int, autor_tipo: str, mensagem: s
             """
             INSERT INTO mensagens_chat
                 (cliente_id, autor_id, autor_tipo, mensagem, lida_pelo_cliente, lida_pelo_operador)
-            VALUES (?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            RETURNING id
             """,
             (cliente_id, autor_id, autor_tipo, mensagem, lida_pelo_cliente, lida_pelo_operador),
         )
-        return cursor.lastrowid
+        return cursor.fetchone()["id"]
 
 
 def listar_mensagens(cliente_id: int) -> list[dict]:
@@ -23,7 +24,7 @@ def listar_mensagens(cliente_id: int) -> list[dict]:
             SELECT m.*, u.name AS autor_nome
             FROM mensagens_chat m
             JOIN users u ON u.id = m.autor_id
-            WHERE m.cliente_id = ?
+            WHERE m.cliente_id = %s
             ORDER BY m.id ASC
             """,
             (cliente_id,),
@@ -36,7 +37,7 @@ def marcar_lidas(cliente_id: int, quem: str) -> None:
     autor_oposto = "operador" if quem == "cliente" else "cliente"
     with db_session() as conn:
         conn.execute(
-            f"UPDATE mensagens_chat SET {coluna} = 1 WHERE cliente_id = ? AND autor_tipo = ?",
+            f"UPDATE mensagens_chat SET {coluna} = 1 WHERE cliente_id = %s AND autor_tipo = %s",
             (cliente_id, autor_oposto),
         )
 
@@ -44,7 +45,7 @@ def marcar_lidas(cliente_id: int, quem: str) -> None:
 def contar_nao_lidas_cliente(cliente_id: int) -> int:
     with db_session() as conn:
         row = conn.execute(
-            "SELECT COUNT(*) AS n FROM mensagens_chat WHERE cliente_id = ? AND autor_tipo = 'operador' AND lida_pelo_cliente = 0",
+            "SELECT COUNT(*) AS n FROM mensagens_chat WHERE cliente_id = %s AND autor_tipo = 'operador' AND lida_pelo_cliente = 0",
             (cliente_id,),
         ).fetchone()
         return row["n"]
