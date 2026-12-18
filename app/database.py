@@ -285,6 +285,16 @@ SEED_TIPOS_CONSULTA = [
         1,
     ),
     (
+        "csv-completa",
+        "CSV Completa",
+        "Relatório do veículo pela placa: dados do veículo, proprietário atual, comunicação de venda, multas Renainf e bloqueios Renajud.",
+        "🛡️",
+        5,
+        "Placa",
+        "Ex: ABC1234",
+        1,
+    ),
+    (
         "debitos-v4",
         "Débitos e Multas",
         "Consulta de IPVA, licenciamento, multas e outros débitos em aberto vinculados à placa.",
@@ -360,6 +370,7 @@ CAMPOS_INCLUIDOS = {
     "relatorio-veicular": "Relatório em PDF com identidade visual personalizável\nDados do veículo\nFIPE\nProprietário atual",
     "veicular-agrupados": "Dados do veículo (agregados própria)\nTabela FIPE com histórico de preços\nProprietário atual",
     "agregados-propria": "Placa, chassi, marca/modelo, versão\nAno fabricação/modelo\nCor, combustível, motor\nUF e cidade de emplacamento",
+    "csv-completa": "Identificação do veículo (placa, chassi, Renavam, ano, cor, município e UF)\nProprietário atual\nRestrições de roubo e furto\nLaudo CSV (quando disponível)\nMultas Renainf\nBloqueios judiciais Renajud\nRecall\nComunicação de venda\nPDF do relatório",
     "leilao": "Análise de risco do veículo\nDados básicos do veículo\nHistórico de registros de leilão (comitente, data, condição)",
     "debitos-v4": "IPVA em aberto\nLicenciamento em aberto\nMultas detalhadas (data, local, valor, artigo, pontos)\nOutros débitos e restrições",
     "score-veicular": "Pontuação de risco do veículo\nParecer elaborado por um operador\nDocumento anexo (quando aplicável)",
@@ -435,6 +446,12 @@ def init_db() -> None:
         _ensure_seed_row(conn, "veicular-agrupados")
         _ensure_seed_row(conn, "relatorio-veicular")
         _ensure_tipo_ativo(conn, "leilao")
+        _ensure_seed_row(conn, "csv-completa")
+        # Custo pago à APIBrasil por consulta (R$ 4,00). Só preenche se ainda estiver zerado,
+        # para não sobrescrever um valor alterado pelo admin.
+        conn.execute(
+            "UPDATE tipos_consulta SET custo_apibrasil_centavos = 400 WHERE id = 'csv-completa' AND custo_apibrasil_centavos = 0"
+        )
         _ensure_debitos_v4_migrado(conn)
         _ensure_tipo_manual(conn, "score-veicular")
         _ensure_campos_incluidos(conn)

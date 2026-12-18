@@ -33,6 +33,7 @@ from apibrasil.base_nacional_v2 import (
     APIBrasilError,
     BaseNacionalV2Service,
 )
+from apibrasil.csv_completa import CsvCompletaService
 from apibrasil.debitos_v4 import DebitosV4Service
 from apibrasil.gravame import GravameService
 from apibrasil.leilao import LeilaoService
@@ -87,6 +88,10 @@ def _executar_consulta(tipo_id: str, valor: str) -> dict:
 
     if tipo_id == "leilao":
         service = LeilaoService(config)
+        return service.consultar_placa(placa=valor, homolog=False)
+
+    if tipo_id == "csv-completa":
+        service = CsvCompletaService(config)
         return service.consultar_placa(placa=valor, homolog=False)
 
     if tipo_id == "debitos-v4":
