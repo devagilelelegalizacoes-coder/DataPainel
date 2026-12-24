@@ -28,7 +28,7 @@ def test_modelo_gera_resultado_sem_documento_completo(tipo_id):
 def test_csv_completa_mostra_renainf_e_comunicacao_de_venda():
     view = montar_view(MODELOS["csv-completa"].resultado)
     titulos = " | ".join(secao.titulo for secao in view.secoes)
-    assert "Renainf" in titulos
+    assert "RENAINF" in titulos
     assert "Comunicado Venda" in titulos
 
 
