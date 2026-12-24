@@ -36,10 +36,22 @@ TIPOS_APIBRASIL = [
 
 DADOS = {"placa": "ABC1D23", "marca": "FIAT"}
 
+CONCLUIDO = {"codigo": "1", "descricao": "CONSULTA CONCLUIDA COM SUCESSO"}
+DADOS_CSV = {
+    "veicular": {
+        "renainf": {"ocorrencias": [], "qtd_ocorrencias": "0", "status_retorno": CONCLUIDO},
+        "comunicado_venda": {"ocorrencias": [], "quantidade_ocorrencias": "0", "status_retorno": CONCLUIDO},
+    }
+}
+
+
+def dados_de(tipo_id: str) -> dict:
+    return DADOS_CSV if tipo_id == "csv-completa" else DADOS
+
 
 def corpo_sucesso(tipo_id: str) -> dict:
     chave = "veicular-agrupados" if tipo_id == "veicular-agrupados" else "data"
-    return {"error": False, "message": "Consulta realizada", "balance": "97,360", chave: DADOS}
+    return {"error": False, "message": "Consulta realizada", "balance": "97,360", chave: dados_de(tipo_id)}
 
 
 @pytest.fixture
@@ -127,7 +139,7 @@ def test_sucesso_cobra(cenario, tipo_id):
     assert cenario.saldo == SALDO_INICIAL - CUSTO
     assert registro["status"] == "sucesso"
     assert registro["custo_creditos"] == CUSTO
-    assert json.loads(registro["resultado_json"])["data"] == DADOS
+    assert json.loads(registro["resultado_json"])["data"] == dados_de(tipo_id)
 
 
 @pytest.mark.parametrize("tipo_id", TIPOS_APIBRASIL)
@@ -222,3 +234,18 @@ def test_agrupados_no_formato_documentado_cobra(cenario):
 
     assert cenario.saldo == SALDO_INICIAL - CUSTO
     assert registro["status"] == "sucesso"
+
+
+@pytest.mark.parametrize("bloco", ["renainf", "comunicado_venda"])
+@pytest.mark.parametrize(
+    "valor",
+    [None, {}, {"status_retorno": {"codigo": "0", "descricao": "FALHA"}}],
+    ids=["ausente", "sem-retorno", "com-falha"],
+)
+def test_csv_sem_bloco_prometido_devolve_credito(cenario, bloco, valor):
+    veicular = {**DADOS_CSV["veicular"], bloco: valor}
+    _, registro = consultar(cenario, "csv-completa", {"error": False, "data": {"veicular": veicular}})
+
+    assert cenario.saldo == SALDO_INICIAL
+    assert registro["status"] == "erro"
+    assert "não foi concluída" in registro["erro_mensagem"]
