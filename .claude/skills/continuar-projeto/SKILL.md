@@ -149,8 +149,9 @@ corta silenciosamente qualquer item além do 5º ao salvar — não remover esse
   `<input type="file" name="documento_1">` … `documento_5` — um por documento exigido, na mesma
   ordem da lista. **A ordem importa**: o back-end faz `zip(tipo.lista_documentos_exigidos,
   [documento_1..5])` para casar nome do documento com arquivo enviado.
-- `consultas_submit()` em `app/routers/consultas.py` é `async` só por causa disso (precisa `await
-  arquivo.read()`). Valida que todos os documentos exigidos foram enviados **antes** de debitar
+- `consultas_submit()` em `app/routers/consultas.py` só entrega o trabalho a `_processar_consulta()`
+  numa thread (`run_in_threadpool`). **Nunca chamar o fornecedor ou o banco direto numa rota `async`**:
+  a espera trava o site para todos os usuários. `_processar_consulta()` valida que todos os documentos exigidos foram enviados **antes** de debitar
   créditos — se faltar algum, nem debita nem chama a API. Isso vale tanto para consultas manuais
   quanto automáticas (o requisito de documento não depende de `tipo.manual`).
 - Arquivos vão para a tabela `consulta_documentos` (não nas colunas `anexo_*` de `consultas`, que são
