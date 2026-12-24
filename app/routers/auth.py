@@ -15,10 +15,9 @@ from app.auth import (
     verify_password,
 )
 from app.config_sistema import get_favicon, get_logo_login
+from app.documentos import DocumentoInvalidoError, ler_documento
 
 router = APIRouter()
-
-TAMANHO_MAX_DOCUMENTO = 8 * 1024 * 1024  # 8MB antes de comprimir
 
 MENSAGENS_STATUS = {
     "pendente": "Seu cadastro ainda está em análise. Você será avisado assim que for aprovado.",
@@ -86,19 +85,13 @@ async def registro_submit(
             status_code=400,
         )
 
-    conteudo = await documento.read()
-    if not conteudo:
+    try:
+        conteudo, documento_tipo = await ler_documento(documento)
+    except DocumentoInvalidoError as exc:
         return templates.TemplateResponse(
             request,
             "registro.html",
-            {"error": "Envie o documento comprobatório (carteirinha ou CNPJ)."},
-            status_code=400,
-        )
-    if len(conteudo) > TAMANHO_MAX_DOCUMENTO:
-        return templates.TemplateResponse(
-            request,
-            "registro.html",
-            {"error": "Documento muito grande (máximo 8MB)."},
+            {"error": f"Documento comprobatório: {exc}"},
             status_code=400,
         )
 
@@ -110,7 +103,7 @@ async def registro_submit(
         cnpj_ou_carteirinha=cnpj_ou_carteirinha,
         documento_blob=gzip.compress(conteudo, compresslevel=6),
         documento_nome=documento.filename,
-        documento_tipo=documento.content_type,
+        documento_tipo=documento_tipo,
         aceite_termos_em=datetime.now(timezone.utc).isoformat(),
     )
     return templates.TemplateResponse(request, "registro_enviado.html", {})

@@ -24,6 +24,7 @@ from app.routers import consultas
 
 SALDO_INICIAL = 100
 CUSTO = 7
+DOCUMENTO = b"%PDF-1.4\n%%EOF\n"  # o envio só aceita PDF ou imagem de verdade
 ESPERA_MAXIMA = 5  # segundos; o fornecedor simulado segura a resposta por mais tempo que isso
 
 TIPO = ConsultaType(
@@ -128,7 +129,7 @@ def consultar(site) -> requests.Response:
     return requests.post(
         f"{site.url}/consultas/{TIPO.id}",
         data={"placa": "ABC1D23"},
-        files={"documento_1": ("rg.txt", b"conteudo")},
+        files={"documento_1": ("rg.pdf", DOCUMENTO)},
         allow_redirects=False,
         timeout=ESPERA_MAXIMA * 4,
     )
@@ -153,7 +154,7 @@ def test_outra_pagina_abre_durante_consulta_lenta(site, fornecedor):
     assert resposta.status_code == 303
     assert site.saldo == SALDO_INICIAL - CUSTO
     assert [(r["status"], r["custo_creditos"]) for r in site.registros] == [("sucesso", CUSTO)]
-    assert [d["tamanho_original"] for d in site.documentos] == [len(b"conteudo")]
+    assert [d["tamanho_original"] for d in site.documentos] == [len(DOCUMENTO)]
 
 
 def test_erro_do_fornecedor_devolve_credito(site, fornecedor):
