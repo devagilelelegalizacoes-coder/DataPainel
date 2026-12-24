@@ -37,6 +37,8 @@ ROTULOS_TOKENS = {
     "peso": "Peso", "cambio": "Câmbio", "motor": "Motor", "documento": "Documento",
     "observacoes": "Observações", "status": "Situação", "ativo": "Ativo",
     "codigo": "Código", "pais": "País", "estado": "Estado", "sigla": "Sigla",
+    "renainf": "RENAINF", "renajud": "RENAJUD", "ocorrencias": "Ocorrências",
+    "ocorrencia": "Ocorrência", "infracao": "Infração", "comunicado": "Comunicado",
     "emissao": "Emissão", "exercicio": "Exercício", "parcelas": "Parcelas", "parcela": "Parcela",
     "juros": "Juros", "desconto": "Desconto", "montante": "Montante", "tarifa": "Tarifa",
     "renovacao": "Renovação", "transferencia": "Transferência", "faturamento": "Faturamento",
@@ -104,7 +106,8 @@ def mascarar_documento(valor) -> str | None:
 
 def _documento_mascarado(chave, valor):
     palavras = _palavras_normalizadas(chave)
-    if palavras & {"cpf", "cnpj"} and isinstance(valor, (str, int)):
+    # "documento" sozinho é como a CSV Completa envia o CPF/CNPJ do proprietário.
+    if (palavras & {"cpf", "cnpj"} or _normalizar(chave) == "documento") and isinstance(valor, (str, int)):
         return mascarar_documento(valor)
     return None
 
@@ -160,6 +163,11 @@ def _valor_vazio(valor) -> bool:
     return valor is None or valor == "" or valor == {} or valor == []
 
 
+def _retorno_sem_problema(chave, valor) -> bool:
+    """Controle interno do fornecedor ("consulta concluída"): não interessa ao cliente."""
+    return _normalizar(chave) == "statusretorno" and isinstance(valor, dict) and str(valor.get("codigo")) == "1"
+
+
 def _texto_celula(chave, valor) -> str:
     if isinstance(valor, dict):
         partes = [
@@ -212,7 +220,7 @@ def _percorrer(
             continue
         if topo and controle_topo and _normalizar(chave) in CONTROLE_TOPO:
             continue
-        if _valor_vazio(valor):
+        if _valor_vazio(valor) or _retorno_sem_problema(chave, valor):
             continue
 
         label = humanizar_chave(chave)
