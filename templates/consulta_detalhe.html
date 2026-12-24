@@ -38,52 +38,7 @@
 <a href="/consultas/historico/{{ consulta.id }}/anexo" class="btn-primary btn-sm" style="margin-bottom:16px; display:inline-block;">📎 Baixar documento anexado</a>
 {% endif %}
 
-<div class="detalhe-grid">
-  {% if campos_principais %}
-  <div class="detalhe-card">
-    <h3>Dados principais</h3>
-    <dl class="detalhe-list">
-      {% for label, valor in campos_principais %}
-      <dt>{{ label }}</dt><dd>{{ valor }}</dd>
-      {% endfor %}
-    </dl>
-  </div>
-  {% endif %}
-
-  {% for secao in secoes %}
-  <div class="detalhe-card">
-    <h3>{{ secao.titulo }}</h3>
-    {% if secao.campos %}
-    <dl class="detalhe-list">
-      {% for label, valor in secao.campos %}
-      <dt>{{ label }}</dt><dd>{{ valor }}</dd>
-      {% endfor %}
-    </dl>
-    {% endif %}
-    {% if secao.itens %}
-    <ul class="restricoes-list">
-      {% for item in secao.itens %}
-      <li class="{% if 'NADA CONSTA' in item.upper() %}restricao-ok{% else %}restricao-alerta{% endif %}">{{ item }}</li>
-      {% endfor %}
-    </ul>
-    {% endif %}
-    {% if secao.linhas %}
-    <div class="table-wrap">
-      <table class="table tabela-detalhe">
-        <thead>
-          <tr>{% for coluna in secao.colunas %}<th>{{ coluna }}</th>{% endfor %}</tr>
-        </thead>
-        <tbody>
-          {% for linha in secao.linhas %}
-          <tr>{% for valor in linha %}<td data-label="{{ secao.colunas[loop.index0] }}">{{ valor }}</td>{% endfor %}</tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% endif %}
-  </div>
-  {% endfor %}
-</div>
+{% include "_resultado.html" %}
 
 {% if json_tecnico %}
 <details class="dados-tecnicos">
