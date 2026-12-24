@@ -25,10 +25,10 @@
   <h3>Concluir atendimento</h3>
   <form method="post" action="/operador/{{ consulta.id }}/concluir" enctype="multipart/form-data">
     <label>Observação / resultado</label>
-    <textarea name="observacao" rows="5" placeholder="Descreva o resultado da consulta manual..."></textarea>
+    <textarea name="observacao" rows="5" placeholder="Descreva o resultado da consulta manual...">{{ observacao or "" }}</textarea>
 
-    <label>Documento (opcional, será comprimido automaticamente)</label>
-    <input type="file" name="arquivo">
+    <label>Documento (opcional, PDF, JPG, PNG ou WEBP, até 8MB)</label>
+    <input type="file" name="arquivo" accept="{{ accept_documentos }}">
 
     <div class="admin-form-actions">
       <button type="submit" class="btn-primary btn-sm">Concluir e liberar para o cliente</button>
