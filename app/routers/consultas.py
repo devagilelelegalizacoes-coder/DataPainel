@@ -39,6 +39,12 @@ from apibrasil.base_nacional_v2 import (
     BaseNacionalV2Service,
 )
 from app.saldo_apibrasil import sem_saldo_para
+from app.saldo_uniao21 import atualizar_saldo_da_api
+from app.saldo_uniao21 import sem_saldo_para as sem_saldo_uniao21
+from app.orcamento_regras import normalizar_chassi, normalizar_placa, normalizar_renavam, placa_valida
+from app.uniao21_emissao import SERVICOS as SERVICOS_UNIAO21
+from app.uniao21_emissao import atualizar as atualizar_uniao21
+from app.uniao21_emissao import atualizar_pendentes, solicitar as solicitar_uniao21
 from apibrasil.apiplacas import ROTAS, ApiPlacasService, saldo_insuficiente_apiplacas
 from apibrasil.csv_completa import CsvCompletaService
 from apibrasil.debitos_v4 import DebitosV4Service
@@ -62,6 +68,8 @@ def _sem_saldo_fornecedor(tipo) -> bool:
     """Verifica, antes de cobrar o cliente, se o fornecedor da consulta tem saldo para executá-la."""
     if tipo.custo_apibrasil_centavos <= 0:
         return False
+    if tipo.id in SERVICOS_UNIAO21:
+        return sem_saldo_uniao21(tipo.custo_apibrasil_centavos)
     if tipo.id in ROTAS:
         return saldo_insuficiente_apiplacas(tipo.custo_apibrasil_centavos)
     return sem_saldo_para(tipo.custo_apibrasil_centavos)
@@ -127,6 +135,10 @@ def consultas_page(request: Request):
         return RedirectResponse(url="/login", status_code=303)
 
     consultas = listar_consultas(user["id"], limit=20)
+    if any(c["status"] == "processando" for c in consultas):
+        atualizar_pendentes(user["id"])
+        user = get_user_by_id(user["id"])  # um pedido com erro devolve créditos
+        consultas = listar_consultas(user["id"], limit=20)
     tipos = [t for t in listar_consulta_types() if t.visivel_para(user["tipo_profissional"])]
     return templates.TemplateResponse(
         request,
@@ -172,6 +184,36 @@ def _salvar_documentos_consulta(consulta_id: int, documentos: list[tuple[str, st
         )
 
 
+def _pedir_uniao21(user, tipo, valor: str, renavam: str, custo: int) -> tuple[int | None, str | None]:
+    """Valida a entrada e envia o pedido à União 21. Devolve (id da consulta, erro)."""
+    servico = SERVICOS_UNIAO21[tipo.id]
+    if servico.parametro == "chassi":
+        valor = normalizar_chassi(valor)
+        if not valor:
+            return None, "Chassi inválido: precisa ter 17 caracteres. Nenhum crédito foi cobrado."
+    else:
+        valor = normalizar_placa(valor)
+        if not placa_valida(valor):
+            return None, "Placa inválida. Nenhum crédito foi cobrado."
+    renavam_n = None
+    if servico.pede_renavam:
+        if not any(c.isdigit() for c in renavam):
+            return None, "Informe o Renavam. Nenhum crédito foi cobrado."
+        renavam_n = normalizar_renavam(renavam)
+    try:
+        consulta_id = solicitar_uniao21(user["id"], tipo.id, valor, renavam_n, custo)
+    except SaldoInsuficienteError as exc:
+        return None, str(exc)
+    except (APIBrasilError, RuntimeError) as exc:
+        logger.warning("União 21 indisponível: %s", exc)
+        return None, "Este serviço está temporariamente indisponível. Nenhum crédito foi cobrado."
+    try:
+        atualizar_saldo_da_api()
+    except Exception:
+        logger.warning("Saldo da União 21 não atualizado", exc_info=True)
+    return consulta_id, None
+
+
 @router.post("/consultas/{tipo_id}", response_class=HTMLResponse)
 async def consultas_submit(
     request: Request,
@@ -182,14 +224,15 @@ async def consultas_submit(
     documento_3: UploadFile | None = File(None),
     documento_4: UploadFile | None = File(None),
     documento_5: UploadFile | None = File(None),
+    renavam: str = Form(""),
 ):
     # O fornecedor pode levar dezenas de segundos para responder. Fora de uma thread, essa espera
     # trava o servidor inteiro e nenhuma outra página abre.
     arquivos = [documento_1, documento_2, documento_3, documento_4, documento_5][:MAX_DOCUMENTOS_EXIGIDOS]
-    return await run_in_threadpool(_processar_consulta, request, tipo_id, placa, arquivos)
+    return await run_in_threadpool(_processar_consulta, request, tipo_id, placa, arquivos, renavam)
 
 
-def _processar_consulta(request: Request, tipo_id: str, placa: str, arquivos: list):
+def _processar_consulta(request: Request, tipo_id: str, placa: str, arquivos: list, renavam: str = ""):
     """Debita, consulta o fornecedor e registra o resultado (ou estorna), tudo na mesma thread."""
     user = get_current_user(request)
     if not user:
@@ -224,6 +267,10 @@ def _processar_consulta(request: Request, tipo_id: str, placa: str, arquivos: li
     elif _sem_saldo_fornecedor(tipo):
         # Checado antes de cobrar: o cliente não paga por uma consulta que a APIBrasil não vai executar.
         erro = "Esta consulta está temporariamente indisponível. Nenhum crédito foi cobrado. Tente novamente mais tarde."
+    elif tipo.id in SERVICOS_UNIAO21:
+        consulta_id, erro = _pedir_uniao21(user, tipo, placa, renavam, custo)
+        if consulta_id is not None:
+            return RedirectResponse(url=f"/consultas/historico/{consulta_id}", status_code=303)
     else:
         try:
             debitar_creditos(user["id"], custo)
@@ -344,8 +391,14 @@ def consulta_detalhe(request: Request, consulta_id: int):
     consulta = get_consulta(consulta_id, user["id"])
     if consulta is None:
         raise HTTPException(status_code=404, detail="Consulta não encontrada")
+    if consulta["status"] == "processando":
+        atualizar_uniao21(consulta_id)
+        consulta = get_consulta(consulta_id, user["id"])
+        user = get_user_by_id(user["id"])
 
     resultado = json.loads(consulta["resultado_json"]) if consulta["resultado_json"] else None
+    if consulta["status"] == "processando":
+        resultado = None  # controle interno do pedido
     view = montar_view(resultado)
     tipo = get_consulta_type(consulta["tipo"])
     documentos = listar_documentos_consulta(consulta_id)

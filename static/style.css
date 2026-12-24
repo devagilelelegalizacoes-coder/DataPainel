@@ -420,6 +420,7 @@ form input:focus, form textarea:focus, form select:focus {
 .badge-sucesso { background: var(--success-bg); color: var(--success-text); }
 .badge-erro { background: var(--error-bg); color: var(--error-text); }
 .badge-pendente { background: #fff4e0; color: #b26a00; }
+.badge-processando { background: var(--primary-soft); color: var(--primary-dark); }
 .badge-em_atendimento { background: var(--primary-soft); color: var(--primary-dark); }
 
 .result-box {
