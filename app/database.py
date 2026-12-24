@@ -498,6 +498,19 @@ def _ensure_debitos_v4_migrado(conn: psycopg.Connection) -> None:
         _ensure_seed_row(conn, "debitos-v4")
 
 
+# Consultas combinadas somam um produto por bloco; a completa tem preço único.
+CUSTOS_APIPLACAS_CENTAVOS = {
+    "apiplacas-basico": 3,
+    "apiplacas-fipe": 5,
+    "apiplacas-basico-fipe": 8,
+    "apiplacas-chassi": 12,
+    "apiplacas-renavam": 12,
+    "apiplacas-motor": 12,
+    "apiplacas-motor-chassi": 24,
+    "apiplacas-completa": 20,
+}
+
+
 CAMPOS_INCLUIDOS = {
     "base-nacional-v2": "Dados do veículo\nMarca, modelo, ano, cor, chassi, motor, renavam\nRestrições (roubo/furto, judicial, tributária)\nSituação e município",
     "nacional": "Dados do veículo e proprietário\nRestrições gerais e RENAJUD\nComunicação de venda\nGravame comercial (financiadora, contrato, tipo de transação)",
@@ -617,6 +630,13 @@ def init_db() -> None:
         conn.execute(
             "UPDATE tipos_consulta SET custo_apibrasil_centavos = 400 WHERE id = 'csv-completa' AND custo_apibrasil_centavos = 0"
         )
+        # Custo pago à API Placas por consulta, em centavos (página de valores, dez/2026).
+        # Também só preenche se ainda estiver zerado.
+        for tipo_id, centavos in CUSTOS_APIPLACAS_CENTAVOS.items():
+            conn.execute(
+                "UPDATE tipos_consulta SET custo_apibrasil_centavos = %s WHERE id = %s AND custo_apibrasil_centavos = 0",
+                (centavos, tipo_id),
+            )
         _ensure_debitos_v4_migrado(conn)
         _ensure_tipo_manual(conn, "score-veicular")
         _ensure_seed_row(conn, "codigo-seguranca-atpve")
