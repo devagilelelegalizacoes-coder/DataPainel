@@ -1,5 +1,7 @@
 """O que o cliente vê na consulta de multas RENAINF e comunicação de venda."""
 
+import pytest
+
 from app.consulta_formatter import montar_view
 
 RETORNO = {"codigo": "1", "descricao": "CONSULTA CONCLUIDA COM SUCESSO"}
@@ -30,3 +32,16 @@ def test_blocos_aparecem_sem_o_controle_do_fornecedor():
     assert "Veicular · RENAINF · Ocorrências" in titulos
     assert "Veicular · Comunicado Venda" in titulos
     assert not any("Retorno" in titulo for titulo in titulos)
+
+
+@pytest.mark.parametrize("chave", ["proprietario_documento", "documento_comprador", "documentoProprietario"])
+def test_documento_de_pessoa_e_mascarado(chave):
+    view = montar_view({"data": {chave: "12345678901"}})
+
+    assert "12345678901" not in str(view)
+
+
+def test_numero_de_documento_que_nao_e_de_pessoa_continua_visivel():
+    view = montar_view({"data": {"numero_documento": "12345678901"}})
+
+    assert "12345678901" in str(view)

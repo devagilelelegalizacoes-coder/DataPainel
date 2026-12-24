@@ -51,6 +51,9 @@ PALAVRAS_DINHEIRO = {"valor", "preco", "custo", "total", "multa", "multas", "deb
 PALAVRAS_DINHEIRO_FORTES = {"valor", "preco", "custo", "tarifa", "montante", "ipva", "dpvat"}
 PALAVRAS_CONTAGEM = {"quantidade", "qtd", "numero", "codigo", "ano", "parcelas", "exercicio"}
 
+# Palavras que indicam que um campo "documento" é o CPF/CNPJ de alguém.
+PALAVRAS_PESSOA = {"proprietario", "comprador", "vendedor", "financiado", "arrendatario", "infrator", "condutor"}
+
 REGEX_DATA_ISO = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$")
 REGEX_DINHEIRO_TEXTO = re.compile(r"^-?\d+(?:\.\d{3})*,\d{2}$|^-?\d+\.\d{2}$")
 
@@ -106,8 +109,10 @@ def mascarar_documento(valor) -> str | None:
 
 def _documento_mascarado(chave, valor):
     palavras = _palavras_normalizadas(chave)
-    # "documento" sozinho é como a CSV Completa envia o CPF/CNPJ do proprietário.
-    if (palavras & {"cpf", "cnpj"} or _normalizar(chave) == "documento") and isinstance(valor, (str, int)):
+    # O CPF/CNPJ também chega como "documento" (CSV Completa) ou "proprietario_documento".
+    # "Documento" de outra coisa (ex.: número de guia) continua visível.
+    de_pessoa = "documento" in palavras and (palavras == {"documento"} or palavras & PALAVRAS_PESSOA)
+    if (palavras & {"cpf", "cnpj"} or de_pessoa) and isinstance(valor, (str, int)):
         return mascarar_documento(valor)
     return None
 
