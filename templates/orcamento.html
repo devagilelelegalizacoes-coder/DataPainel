@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Orçamento veicular - {{ get_config().nome_sistema }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Orçamento veicular</h1>
+  <p class="muted">Levanta débitos, multas, IPVA e taxas de um veículo. A consulta roda em segundo plano e pode levar até 15 minutos.</p>
+</div>
+
+{% if erro %}<p class="alert alert-error">{{ erro }}</p>{% endif %}
+
+<h2 class="section-title">Nova consulta</h2>
+{% if not tipo %}
+<p class="alert alert-info">O orçamento veicular está indisponível no momento.</p>
+{% else %}
+{% if user.is_admin and tipo.custo_creditos == 0 %}
+<p class="alert alert-info">O preço do orçamento ainda está em 0, então os clientes não são cobrados. <a href="/admin/consultas/{{ tipo.id }}/editar">Definir preço</a></p>
+{% endif %}
+<p class="muted">
+  {% if custo %}Custo: <strong>{{ custo }} crédito{{ 's' if custo != 1 else '' }}</strong> por placa nova. Placa que já tem orçamento no sistema não é cobrada. Se a consulta der erro, os créditos são devolvidos.{% else %}Sem custo para você.{% endif %}
+</p>
+<form method="post" action="/orcamento" class="admin-form">
+  <div class="admin-form-row">
+    <div>
+      <label>Placa</label>
+      <input type="text" name="placa" placeholder="Ex: ABC1D23" maxlength="8" required style="text-transform: uppercase;">
+    </div>
+    <div>
+      <button type="submit" class="btn-primary btn-sm">Consultar</button>
+    </div>
+  </div>
+
+  <details style="margin-top: 12px;">
+    <summary class="muted">Avançado (opcional)</summary>
+    <div class="admin-form-row" style="margin-top: 10px;">
+      <div>
+        <label>Renavam</label>
+        <input type="text" name="renavam" placeholder="Somente números" inputmode="numeric">
+      </div>
+      <div>
+        <label>Chassi</label>
+        <input type="text" name="chassi" placeholder="17 caracteres" maxlength="17" style="text-transform: uppercase;">
+      </div>
+      <div>
+        <label>CPF ou CNPJ do proprietário</label>
+        <input type="text" name="documento" placeholder="Somente números" inputmode="numeric">
+      </div>
+    </div>
+    <p class="muted">Se o Renavam não for encontrado pela placa, a consulta pede para você informá-lo.</p>
+  </details>
+</form>
+{% endif %}
+
+<h2 class="section-title">Histórico</h2>
+{% if historico %}
+<div class="table-wrap">
+<table class="table">
+  <thead>
+    <tr>
+      <th>Placa</th>
+      {% if user.is_admin %}<th>Usuário</th>{% endif %}
+      <th>Status</th>
+      <th>Total obrigatório</th>
+      <th>Data</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for item in historico %}
+    <tr>
+      <td>{{ item.placa }}</td>
+      {% if user.is_admin %}<td>{{ item.usuario_nome }}</td>{% endif %}
+      <td><span class="badge {{ item.status_badge }}">{{ item.status_rotulo }}</span></td>
+      <td>{{ item.total_formatado }}</td>
+      <td>{{ item.criado_em }}</td>
+      <td><a href="/orcamento/{{ item.id }}">Abrir</a></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="muted">Nenhuma consulta ainda.</p>
+{% endif %}
+{% endblock %}

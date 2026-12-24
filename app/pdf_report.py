@@ -1,5 +1,6 @@
 import io
 from datetime import datetime
+from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -33,6 +34,25 @@ def _tabela_campos(campos: list[tuple[str, str]]) -> Table:
                 ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
                 ("TOPPADDING", (0, 0), (-1, -1), 6),
+                ("LINEBELOW", (0, 0), (-1, -1), 0.5, BORDER),
+            ]
+        )
+    )
+    return tabela
+
+
+def _tabela_lista(colunas: list[str], linhas: list[list[str]], estilo: ParagraphStyle) -> Table:
+    largura = 170 * mm / max(len(colunas), 1)
+    cabecalho = [Paragraph(f"<b>{escape(c)}</b>", estilo) for c in colunas]
+    corpo = [[Paragraph(escape(v), estilo) for v in linha] for linha in linhas]
+    tabela = Table([cabecalho, *corpo], colWidths=[largura] * len(colunas), repeatRows=1)
+    tabela.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("TEXTCOLOR", (0, 0), (-1, 0), TEXT_MUTED),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
                 ("LINEBELOW", (0, 0), (-1, -1), 0.5, BORDER),
             ]
         )
@@ -77,14 +97,18 @@ def gerar_pdf_consulta(consulta: dict, resultado: dict) -> bytes:
         elements.append(Paragraph("Dados principais", section_style))
         elements.append(_tabela_campos(view.campos_principais))
 
+    celula_style = ParagraphStyle("Celula", parent=styles["Normal"], fontSize=8.5, leading=11)
+
     for secao in view.secoes:
-        elements.append(Paragraph(secao.titulo, section_style))
+        elements.append(Paragraph(escape(secao.titulo), section_style))
         if secao.campos:
             elements.append(_tabela_campos(secao.campos))
+        if secao.colunas and secao.linhas:
+            elements.append(_tabela_lista(secao.colunas, secao.linhas, celula_style))
         for item in secao.itens:
             cor = ERROR if "NADA CONSTA" not in item.upper() else SUCCESS
             elements.append(
-                Paragraph(f"• {item}", ParagraphStyle("ItemCor", parent=item_style, textColor=cor))
+                Paragraph(f"• {escape(item)}", ParagraphStyle("ItemCor", parent=item_style, textColor=cor))
             )
 
     if not view.campos_principais and not view.secoes:

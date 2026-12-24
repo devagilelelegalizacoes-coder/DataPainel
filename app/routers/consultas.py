@@ -5,6 +5,7 @@ import logging
 from app.templates import templates
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from app.auth import get_current_user, get_user_by_id
@@ -19,9 +20,12 @@ from app.credits import (
     get_documento_consulta,
     listar_consultas,
     listar_documentos_consulta,
+    marcar_consulta_manual_erro,
     registrar_consulta,
     salvar_documento_consulta,
 )
+from app.documentos import DocumentoInvalidoError, ler_documento_sync, resposta_documento
+from app.orcamento import TIPO_ID as ORCAMENTO_TIPO_ID
 from app.pdf_report import gerar_pdf_consulta
 from app.pricing import resolver_custo, resolver_custos
 from apibrasil.agregados_propria import AgregadosPropriaService
@@ -137,21 +141,30 @@ def consultas_page(request: Request):
     )
 
 
-TAMANHO_MAX_DOCUMENTO = 8 * 1024 * 1024  # 8MB antes de comprimir
+def _ler_documentos_exigidos(tipo, arquivos: list) -> list[tuple[str, str, str, bytes]]:
+    """Lê e valida os documentos exigidos: (nome do documento, nome do arquivo, tipo, conteúdo).
 
-
-async def _salvar_documentos_consulta(consulta_id: int, tipo, arquivos: list) -> None:
+    Roda antes da cobrança: documento ausente ou inválido não gera débito nem chamada à API.
+    """
+    documentos = []
     for nome_documento, arquivo in zip(tipo.lista_documentos_exigidos, arquivos):
         if arquivo is None or not arquivo.filename:
-            continue
-        conteudo = await arquivo.read()
-        if not conteudo or len(conteudo) > TAMANHO_MAX_DOCUMENTO:
-            continue
+            raise DocumentoInvalidoError("Envie todos os documentos exigidos para esta consulta.")
+        try:
+            conteudo, arquivo_tipo = ler_documento_sync(arquivo)
+        except DocumentoInvalidoError as exc:
+            raise DocumentoInvalidoError(f"{nome_documento}: {exc} Nenhum crédito foi cobrado.") from exc
+        documentos.append((nome_documento, arquivo.filename, arquivo_tipo, conteudo))
+    return documentos
+
+
+def _salvar_documentos_consulta(consulta_id: int, documentos: list[tuple[str, str, str, bytes]]) -> None:
+    for nome_documento, arquivo_nome, arquivo_tipo, conteudo in documentos:
         salvar_documento_consulta(
             consulta_id=consulta_id,
             nome_documento=nome_documento,
-            arquivo_nome=arquivo.filename,
-            arquivo_tipo=arquivo.content_type,
+            arquivo_nome=arquivo_nome,
+            arquivo_tipo=arquivo_tipo,
             arquivo_blob=gzip.compress(conteudo, compresslevel=6),
             tamanho_original=len(conteudo),
         )
@@ -168,29 +181,44 @@ async def consultas_submit(
     documento_4: UploadFile | None = File(None),
     documento_5: UploadFile | None = File(None),
 ):
+    # O fornecedor pode levar dezenas de segundos para responder. Fora de uma thread, essa espera
+    # trava o servidor inteiro e nenhuma outra página abre.
+    arquivos = [documento_1, documento_2, documento_3, documento_4, documento_5][:MAX_DOCUMENTOS_EXIGIDOS]
+    return await run_in_threadpool(_processar_consulta, request, tipo_id, placa, arquivos)
+
+
+def _processar_consulta(request: Request, tipo_id: str, placa: str, arquivos: list):
+    """Debita, consulta o fornecedor e registra o resultado (ou estorna), tudo na mesma thread."""
     user = get_current_user(request)
     if not user:
         return RedirectResponse(url="/login", status_code=303)
+
+    if tipo_id == ORCAMENTO_TIPO_ID:
+        # Tem fluxo e cobrança próprios em /orcamento.
+        return RedirectResponse(url="/orcamento", status_code=303)
 
     tipo = get_consulta_type(tipo_id)
     if tipo is None:
         raise HTTPException(status_code=404, detail="Tipo de consulta não encontrado")
 
-    arquivos = [documento_1, documento_2, documento_3, documento_4, documento_5][:MAX_DOCUMENTOS_EXIGIDOS]
     placa = placa.strip().upper()
     custo = resolver_custo(user, tipo)
     resultado = None
     erro = None
+    documentos = []
 
     if not tipo.disponivel:
         erro = f"A consulta '{tipo.nome}' ainda não está disponível."
     elif not tipo.visivel_para(user["tipo_profissional"]):
         raise HTTPException(status_code=403, detail="Esta consulta não está disponível para o seu segmento")
-    elif any(
-        arq is None or not arq.filename
-        for _, arq in zip(tipo.lista_documentos_exigidos, arquivos)
-    ):
-        erro = "Envie todos os documentos exigidos para esta consulta."
+    else:
+        try:
+            documentos = _ler_documentos_exigidos(tipo, arquivos)
+        except DocumentoInvalidoError as exc:
+            erro = str(exc)
+
+    if erro is not None:
+        pass
     elif _sem_saldo_fornecedor(tipo):
         # Checado antes de cobrar: o cliente não paga por uma consulta que a APIBrasil não vai executar.
         erro = "Esta consulta está temporariamente indisponível. Nenhum crédito foi cobrado. Tente novamente mais tarde."
@@ -201,16 +229,26 @@ async def consultas_submit(
             erro = str(exc)
 
         if erro is None and tipo.manual:
-            consulta_id = registrar_consulta(
-                user_id=user["id"],
-                tipo=tipo.id,
-                placa=placa,
-                custo_creditos=custo,
-                status="pendente",
-                resultado_resumo="Aguardando atendimento de um operador",
-            )
-            await _salvar_documentos_consulta(consulta_id, tipo, arquivos)
-            return RedirectResponse(url=f"/consultas/historico/{consulta_id}", status_code=303)
+            # Se gravar o pedido ou os documentos falhar depois do débito, o crédito é devolvido.
+            consulta_id = None
+            try:
+                consulta_id = registrar_consulta(
+                    user_id=user["id"],
+                    tipo=tipo.id,
+                    placa=placa,
+                    custo_creditos=custo,
+                    status="pendente",
+                    resultado_resumo="Aguardando atendimento de um operador",
+                )
+                _salvar_documentos_consulta(consulta_id, documentos)
+            except Exception:
+                logger.exception("Falha ao registrar consulta manual %s", tipo.id)
+                estornar_creditos(user["id"], custo)
+                if consulta_id is not None:
+                    marcar_consulta_manual_erro(consulta_id, "Falha ao registrar o pedido")
+                erro = "Não foi possível registrar o pedido. Créditos estornados."
+            else:
+                return RedirectResponse(url=f"/consultas/historico/{consulta_id}", status_code=303)
 
         if erro is None:
             # Tudo que pode falhar antes de a consulta estar pronta fica dentro deste try.
@@ -246,7 +284,7 @@ async def consultas_submit(
                     resultado_json=resultado_json,
                     custo_apibrasil_centavos=tipo.custo_apibrasil_centavos,
                 )
-                await _salvar_documentos_consulta(consulta_id, tipo, arquivos)
+                _salvar_documentos_consulta(consulta_id, documentos)
                 return RedirectResponse(url=f"/consultas/historico/{consulta_id}", status_code=303)
 
     user = get_user_by_id(user["id"])
@@ -291,6 +329,7 @@ def consulta_detalhe(request: Request, consulta_id: int):
             "tipo": tipo,
             "campos_principais": view.campos_principais,
             "secoes": view.secoes,
+            "json_tecnico": view.json_tecnico,
             "documentos": documentos,
         },
     )
@@ -335,11 +374,7 @@ def consulta_anexo(request: Request, consulta_id: int):
         raise HTTPException(status_code=404, detail="Esta consulta não possui anexo")
 
     conteudo = gzip.decompress(anexo["anexo_blob"])
-    return Response(
-        content=conteudo,
-        media_type=anexo["anexo_tipo"] or "application/octet-stream",
-        headers={"Content-Disposition": f'attachment; filename="{anexo["anexo_nome"]}"'},
-    )
+    return resposta_documento(conteudo, anexo["anexo_nome"], baixar=True)
 
 
 @router.get("/consultas/historico/{consulta_id}/documentos/{doc_id}")
@@ -357,8 +392,4 @@ def consulta_documento_download(request: Request, consulta_id: int, doc_id: int)
         raise HTTPException(status_code=404, detail="Documento não encontrado")
 
     conteudo = gzip.decompress(documento["arquivo_blob"])
-    return Response(
-        content=conteudo,
-        media_type=documento["arquivo_tipo"] or "application/octet-stream",
-        headers={"Content-Disposition": f'inline; filename="{documento["arquivo_nome"]}"'},
-    )
+    return resposta_documento(conteudo, documento["arquivo_nome"])

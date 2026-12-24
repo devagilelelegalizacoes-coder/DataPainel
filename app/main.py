@@ -7,7 +7,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.database import close_pool, init_db
-from app.routers import admin, auth, chat, consultas, creditos, dashboard, operador
+from app.orcamento import marcar_interrompidos
+from app.routers import admin, auth, chat, consultas, creditos, dashboard, operador, orcamento
 
 load_dotenv()
 
@@ -27,11 +28,13 @@ app.include_router(admin.router)
 app.include_router(creditos.router)
 app.include_router(operador.router)
 app.include_router(chat.router)
+app.include_router(orcamento.router)
 
 
 @app.on_event("startup")
 def on_startup():
     init_db()
+    marcar_interrompidos()
 
 
 @app.on_event("shutdown")

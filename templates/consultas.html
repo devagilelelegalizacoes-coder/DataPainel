@@ -24,7 +24,9 @@
     </ul>
     {% endif %}
     <div class="consulta-card-actions">
-      {% if tipo.disponivel %}
+      {% if tipo.disponivel and tipo.id == "orcamento-veicular" %}
+      <a href="/orcamento" class="btn-primary btn-sm">Abrir orçamento</a>
+      {% elif tipo.disponivel %}
       <button type="button" class="btn-primary btn-sm" onclick='abrirModal("{{ tipo.id }}", {{ tipo.nome|tojson }}, {{ tipo.campo_label|tojson }}, {{ tipo.campo_placeholder|tojson }}, {{ tipo.lista_documentos_exigidos|tojson }})'>
         Consultar
       </button>
@@ -99,7 +101,7 @@
       const input = document.createElement("input");
       input.type = "file";
       input.name = "documento_" + (indice + 1);
-      input.accept = "image/*,.pdf";
+      input.accept = {{ accept_documentos|tojson }};
       input.required = true;
       container.appendChild(label);
       container.appendChild(input);

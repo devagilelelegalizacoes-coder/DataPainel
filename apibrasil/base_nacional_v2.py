@@ -7,6 +7,17 @@ from typing import Optional, TypedDict
 import requests
 
 
+# Campos da conta da APIBrasil que nunca devem sair do backend (nem para tela, PDF ou banco).
+CAMPOS_CONTA = ("balance", "email", "user", "usuario", "token", "saldo", "password", "senha")
+
+
+def remover_campos_conta(body):
+    """Remove do topo da resposta os campos da conta. O saldo já foi lido antes, na sessão."""
+    if isinstance(body, dict):
+        return {k: v for k, v in body.items() if k not in CAMPOS_CONTA}
+    return body
+
+
 class BaseNacionalV2Payload(TypedDict):
     tipo: str
     placa: str
@@ -29,6 +40,33 @@ class APIBrasilError(Exception):
 
 class APIBrasilTimeoutError(APIBrasilError):
     pass
+
+
+# Campos de controle da resposta: sozinhos, não são resultado de consulta.
+CAMPOS_CONTROLE = ("error", "error_code", "message", "status", "status_code", "code", "success")
+
+
+def verificar_erro_negocio(body, status_code: int) -> None:
+    """Levanta APIBrasilError quando uma resposta HTTP 2xx não traz o resultado da consulta.
+
+    A APIBrasil responde HTTP 200 mesmo quando há erro de negócio: o indicador é o campo "error".
+    Sem esta checagem a consulta é dada como sucesso e o cliente paga por ela.
+    """
+    if not isinstance(body, dict):
+        raise APIBrasilError("Resposta inválida da APIBrasil", status_code=status_code)
+
+    if body.get("error") is True:
+        raise APIBrasilError(
+            body.get("message") or "Consulta não concluída pela APIBrasil",
+            status_code=status_code,
+            error_code=body.get("error_code"),
+        )
+
+    if not any(chave not in CAMPOS_CONTROLE and chave not in CAMPOS_CONTA for chave in body):
+        raise APIBrasilError(
+            body.get("message") or "Resposta da APIBrasil sem dados da consulta",
+            status_code=status_code,
+        )
 
 
 @dataclass(frozen=True)
@@ -100,7 +138,9 @@ class BaseNacionalV2Service:
             error_code = body.get("error") or body.get("error_code")
             raise APIBrasilError(message, status_code=response.status_code, error_code=error_code)
 
-        return body
+        verificar_erro_negocio(body, response.status_code)
+
+        return remover_campos_conta(body)
 
 
 class SessaoAPIBrasil(requests.Session):

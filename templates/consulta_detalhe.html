@@ -67,8 +67,30 @@
       {% endfor %}
     </ul>
     {% endif %}
+    {% if secao.linhas %}
+    <div class="table-wrap">
+      <table class="table tabela-detalhe">
+        <thead>
+          <tr>{% for coluna in secao.colunas %}<th>{{ coluna }}</th>{% endfor %}</tr>
+        </thead>
+        <tbody>
+          {% for linha in secao.linhas %}
+          <tr>{% for valor in linha %}<td data-label="{{ secao.colunas[loop.index0] }}">{{ valor }}</td>{% endfor %}</tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
   </div>
   {% endfor %}
 </div>
+
+{% if json_tecnico %}
+<details class="dados-tecnicos">
+  <summary>Dados técnicos (para suporte)</summary>
+  <p class="muted">Use esta área só se o suporte pedir. Dados da sua conta foram removidos.</p>
+  <pre>{{ json_tecnico }}</pre>
+</details>
+{% endif %}
 {% endif %}
 {% endblock %}

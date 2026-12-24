@@ -45,6 +45,45 @@
   </div>
 </form>
 
+<h2 class="section-title">Saldo da União 21</h2>
+<div class="cards-row">
+  <div class="stat-card">
+    <span class="stat-icon">🏦</span>
+    <span class="stat-label">Saldo na União 21 (último conhecido)</span>
+    {% if saldo_uniao21.saldo_centavos is none %}
+    <span class="stat-value">Ainda não conhecido</span>
+    {% else %}
+    <span class="stat-value" style="color: {{ 'var(--error-text)' if saldo_uniao21.saldo_centavos < saldo_uniao21.minimo_centavos else 'var(--secondary-dark)' }};">R$ {{ "%.2f"|format(saldo_uniao21.saldo_centavos / 100) }}</span>
+    {% endif %}
+    <span class="muted">{% if saldo_uniao21.atualizado_em %}Atualizado em {{ saldo_uniao21.atualizado_em }}{% else %}Clique em "Consultar agora" para buscar o saldo.{% endif %}</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon">🔔</span>
+    <span class="stat-label">Alerta abaixo de</span>
+    <span class="stat-value">R$ {{ "%.2f"|format(saldo_uniao21.minimo_centavos / 100) }}</span>
+  </div>
+</div>
+<form method="post" action="/admin/uniao21/saldo/atualizar" style="margin-bottom: 12px;">
+  <button type="submit" class="btn-primary btn-sm">Consultar agora</button>
+</form>
+<p class="muted">Se a União 21 não informar o saldo na resposta, informe o valor abaixo manualmente.</p>
+
+<form method="post" action="/admin/uniao21/saldo" class="admin-form">
+  <div class="admin-form-row">
+    <div>
+      <label>Saldo atual na União 21 (R$)</label>
+      <input type="text" name="saldo_reais" placeholder="Ex: 250,00" required>
+    </div>
+    <div>
+      <label>Alertar abaixo de (R$)</label>
+      <input type="text" name="minimo_reais" value="{{ '%.2f'|format(saldo_uniao21.minimo_centavos / 100) }}" required>
+    </div>
+    <div>
+      <button type="submit" class="btn-primary btn-sm">Salvar saldo</button>
+    </div>
+  </div>
+</form>
+
 <div class="cards-row">
   <div class="stat-card">
     <span class="stat-icon">💰</span>

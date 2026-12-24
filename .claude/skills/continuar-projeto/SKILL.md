@@ -88,6 +88,10 @@ sem criar template ou lógica de exibição nova:
   `"data"`), o formatador genérico cai no fallback e **vaza campos internos da resposta** (saldo,
   e-mail da conta) na tela e no PDF do cliente. Sempre conferir `list(resultado.keys())` no teste em
   homolog antes de dar como pronto.
+- **HTTP 200 não significa sucesso.** A APIBrasil devolve erro de negócio com HTTP 200 e `"error": true`.
+  Todo `_handle_response` deve chamar `verificar_erro_negocio(body, response.status_code)` (em
+  `apibrasil/base_nacional_v2.py`) depois do `if not response.ok`, senão o cliente paga pela falha.
+  Incluir o novo tipo em `TIPOS_APIBRASIL` de `tests/test_cobranca_apibrasil.py`.
 - **`whitelabel` às vezes é obrigatório mesmo "opcional" na doc.** `analitico-veicular` e
   `relatorio-veicular` retornam `400 "whitelabel deve ser objeto"` se o campo vier ausente ou `{}`.
   Sempre mandar um `DEFAULT_WHITELABEL` preenchido (empresa, cores, etc.) quando o caller não
@@ -149,8 +153,9 @@ corta silenciosamente qualquer item além do 5º ao salvar — não remover esse
   `<input type="file" name="documento_1">` … `documento_5` — um por documento exigido, na mesma
   ordem da lista. **A ordem importa**: o back-end faz `zip(tipo.lista_documentos_exigidos,
   [documento_1..5])` para casar nome do documento com arquivo enviado.
-- `consultas_submit()` em `app/routers/consultas.py` é `async` só por causa disso (precisa `await
-  arquivo.read()`). Valida que todos os documentos exigidos foram enviados **antes** de debitar
+- `consultas_submit()` em `app/routers/consultas.py` só entrega o trabalho a `_processar_consulta()`
+  numa thread (`run_in_threadpool`). **Nunca chamar o fornecedor ou o banco direto numa rota `async`**:
+  a espera trava o site para todos os usuários. `_processar_consulta()` valida que todos os documentos exigidos foram enviados **antes** de debitar
   créditos — se faltar algum, nem debita nem chama a API. Isso vale tanto para consultas manuais
   quanto automáticas (o requisito de documento não depende de `tipo.manual`).
 - Arquivos vão para a tabela `consulta_documentos` (não nas colunas `anexo_*` de `consultas`, que são
@@ -161,6 +166,14 @@ corta silenciosamente qualquer item além do 5º ao salvar — não remover esse
   em `/operador/{id}/documentos/{doc_id}` (só o operador dono do atendimento) — para imprimir antes
   de executar o serviço. Mesma exibição em `consulta_detalhe.html` e `operador_atender.html`
   (`documentos-lista`).
+
+### Validação e entrega de arquivos enviados
+
+Todo upload de documento passa por `ler_documento()` e toda entrega passa por `resposta_documento()`,
+em `app/documentos.py`. **Nunca usar `arquivo.content_type` nem a extensão para decidir o tipo**: quem
+envia escolhe os dois, e um HTML servido inline roda com a sessão do operador. Só PDF, JPG, PNG e WEBP
+são aceitos, conferidos pelo conteúdo, e a validação acontece antes de debitar créditos. Arquivo antigo
+de outro tipo só pode ser baixado. Testes em `tests/test_documentos.py`.
 
 ## Pré-cadastro e aprovação de clientes (agências/despachantes)
 
@@ -303,6 +316,13 @@ em aberto (soma de `users.credits` — é dinheiro já recebido mas ainda não "
 tipo usa `consultas.custo_creditos` (o que foi cobrado de verdade, já considerando `resolver_custo()`
 — preços especiais por segmento/cliente já refletem aqui automaticamente), não o `custo_creditos`
 padrão do card.
+
+## Cobrança do orçamento veicular
+
+O preço é o do card `orcamento-veicular` (vale `resolver_custo()`), mas o fluxo é o de `/orcamento`.
+Só placa nova é cobrada: a que não tem orçamento `concluido` ou `parcial`. O débito e a devolução ficam
+em `app/orcamento.py`, na mesma transação da mudança de status. Novo status final sem resultado precisa
+devolver os créditos.
 
 ## Sistema de créditos (não mudar o fluxo)
 
