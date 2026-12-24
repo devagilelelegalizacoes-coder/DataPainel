@@ -180,3 +180,20 @@ def test_consulta_concluida_sem_registros_cobra(cenario, tipo_id):
 
     assert cenario.saldo == SALDO_INICIAL - CUSTO
     assert registro["status"] == "sucesso"
+
+
+@pytest.mark.parametrize(
+    "blocos",
+    [
+        {"fipe": {"error": True, "message": "Falha na origem"}},
+        {"agregados-propria": DADOS, "fipe": {"error": True, "message": "Falha na origem"}},
+        {},
+    ],
+    ids=["so-erro", "erro-parcial", "vazio"],
+)
+def test_agrupados_com_bloco_com_erro_devolve_credito(cenario, blocos):
+    corpo = {"error": False, "message": "ok", "veicular-agrupados": blocos}
+    _, registro = consultar(cenario, "veicular-agrupados", corpo)
+
+    assert cenario.saldo == SALDO_INICIAL
+    assert registro["status"] == "erro"
