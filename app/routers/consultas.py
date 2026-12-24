@@ -25,6 +25,7 @@ from app.credits import (
     salvar_documento_consulta,
 )
 from app.documentos import DocumentoInvalidoError, ler_documento_sync, resposta_documento
+from app.modelos_consulta import MODELOS
 from app.orcamento import TIPO_ID as ORCAMENTO_TIPO_ID
 from app.pdf_report import gerar_pdf_consulta
 from app.pricing import resolver_custo, resolver_custos
@@ -137,6 +138,7 @@ def consultas_page(request: Request):
             "precos": resolver_custos(user, tipos),
             "resultado": None,
             "erro": None,
+            "modelos": MODELOS,
         },
     )
 
@@ -301,6 +303,34 @@ def _processar_consulta(request: Request, tipo_id: str, placa: str, arquivos: li
             "precos": resolver_custos(user, tipos),
             "tipo_ativo": tipo,
             "erro": erro,
+            "modelos": MODELOS,
+        },
+    )
+
+
+@router.get("/consultas/modelo/{tipo_id}", response_class=HTMLResponse)
+def consulta_modelo(request: Request, tipo_id: str):
+    """Exemplo com dados fictícios. Não cobra, não chama fornecedor e não grava nada."""
+    user = get_current_user(request)
+    if not user:
+        return RedirectResponse(url="/login", status_code=303)
+
+    tipo = get_consulta_type(tipo_id)
+    modelo = MODELOS.get(tipo_id)
+    if tipo is None or modelo is None or not tipo.visivel_para(user["tipo_profissional"]):
+        raise HTTPException(status_code=404, detail="Modelo não encontrado")
+
+    view = montar_view(modelo.resultado)
+    return templates.TemplateResponse(
+        request,
+        "consulta_modelo.html",
+        {
+            "user": user,
+            "tipo": tipo,
+            "custo": resolver_custo(user, tipo),
+            "observacao": modelo.observacao,
+            "campos_principais": view.campos_principais,
+            "secoes": view.secoes,
         },
     )
 

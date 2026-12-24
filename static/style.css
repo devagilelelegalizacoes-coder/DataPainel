@@ -280,6 +280,12 @@ form input:focus, form textarea:focus, form select:focus {
 }
 .consulta-card-actions { margin-top: 18px; }
 .consulta-card-actions .btn-primary { margin-top: 0; width: 100%; }
+.link-modelo {
+  display: flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 8px;
+  border: 1px solid var(--border); border-radius: 10px;
+  color: var(--primary-dark); font-weight: 600; font-size: 13.5px; text-decoration: none;
+}
+.link-modelo:hover { background: var(--primary-soft); }
 .consulta-card-status {
   display: flex;
   align-items: center;
