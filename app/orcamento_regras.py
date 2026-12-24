@@ -462,6 +462,8 @@ def _resultado(etapas: dict, dados: dict, aguardando_renavam: bool) -> dict:
     pendencias = []
     if etapas["detran_cadastro"]["status"] == "falha":
         pendencias.append("Cadastro DETRAN não consultado")
+    if etapas["nada_consta"]["status"] == "falha":
+        pendencias.append("Nada consta do DETRAN não consultado")
     if etapas["ipva"]["status"] == "falha":
         pendencias.append("IPVA não consultado")
     if etapas["multas_detran"]["status"] == "falha":
@@ -494,6 +496,12 @@ def _resultado(etapas: dict, dados: dict, aguardando_renavam: bool) -> dict:
     dados["alertas"] = _alertas(dados)
     dados["nada_consta_itens"] = _nada_consta_itens(etapas, dados)
     return {"etapas": etapas, "dados": dados, "aguardando_renavam": False}
+
+
+def entregou_resultado(etapas: dict) -> bool:
+    """True se ao menos uma fonte de situação ou débitos respondeu. Sem nenhuma, não há o que cobrar."""
+    fontes = ("detran_cadastro", "nada_consta", "ipva", "multas_detran", "grm", "grt")
+    return any(etapas[c]["status"] == "ok" for c in fontes)
 
 
 def _alertas(dados: dict) -> list[str]:

@@ -12,7 +12,11 @@ def total_faturado_centavos() -> int:
 def total_custo_apibrasil_centavos() -> int:
     with db_session() as conn:
         row = conn.execute(
-            "SELECT COALESCE(SUM(custo_apibrasil_centavos), 0) AS total FROM consultas WHERE status = 'sucesso'"
+            """
+            SELECT (SELECT COALESCE(SUM(custo_apibrasil_centavos), 0) FROM consultas WHERE status = 'sucesso')
+                 + (SELECT COALESCE(SUM(custo_fornecedor_centavos), 0) FROM orcamentos
+                    WHERE status IN ('concluido', 'parcial')) AS total
+            """
         ).fetchone()
         return row["total"]
 
@@ -34,7 +38,12 @@ def resumo_por_tipo() -> list[dict]:
                 COALESCE(SUM(c.custo_creditos), 0) AS receita_centavos,
                 COALESCE(SUM(c.custo_apibrasil_centavos), 0) AS custo_centavos
             FROM tipos_consulta t
-            LEFT JOIN consultas c ON c.tipo = t.id AND c.status = 'sucesso'
+            LEFT JOIN (
+                SELECT id, tipo, custo_creditos, custo_apibrasil_centavos FROM consultas WHERE status = 'sucesso'
+                UNION ALL
+                SELECT id, 'orcamento-veicular', custo_creditos, custo_fornecedor_centavos FROM orcamentos
+                WHERE status IN ('concluido', 'parcial')
+            ) c ON c.tipo = t.id
             GROUP BY t.id
             HAVING COUNT(c.id) > 0
             ORDER BY receita_centavos DESC
