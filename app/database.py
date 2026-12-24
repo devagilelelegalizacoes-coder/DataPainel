@@ -332,7 +332,7 @@ SEED_TIPOS_CONSULTA = [
     ),
     (
         "csv-completa",
-        "CSV Completa",
+        "Multas RENAINF e Comunicação de Venda",
         "Relatório do veículo pela placa: dados do veículo, proprietário atual, comunicação de venda, multas Renainf e bloqueios Renajud.",
         "🛡️",
         16,
@@ -556,6 +556,11 @@ def init_db() -> None:
         # para não sobrescrever um valor alterado pelo admin.
         conn.execute(
             "UPDATE tipos_consulta SET custo_apibrasil_centavos = 400 WHERE id = 'csv-completa' AND custo_apibrasil_centavos = 0"
+        )
+        # Nome que diz o que a consulta traz. Só troca o nome padrão antigo, não um definido pelo admin.
+        conn.execute(
+            "UPDATE tipos_consulta SET nome = 'Multas RENAINF e Comunicação de Venda' "
+            "WHERE id = 'csv-completa' AND nome = 'CSV Completa'"
         )
         _ensure_debitos_v4_migrado(conn)
         _ensure_tipo_manual(conn, "score-veicular")

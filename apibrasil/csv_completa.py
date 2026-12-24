@@ -24,6 +24,10 @@ class CsvCompletaResponse(TypedDict, total=False):
 
 TIPO_APIBRASIL = "csv-renainf-renajud-bin-proprietario"
 
+# Blocos que o card promete. O cliente só paga se os dois vierem concluídos.
+BLOCOS_OBRIGATORIOS = {"renainf": "multas RENAINF", "comunicado_venda": "comunicação de venda"}
+CODIGO_CONCLUIDO = "1"  # status_retorno.codigo; lista vazia com este código é "nada consta"
+
 
 class CsvCompletaService:
     """CSV Completa (APIBrasil): dados do veículo, proprietário atual, comunicação de venda,
@@ -96,6 +100,21 @@ class CsvCompletaService:
         if not isinstance(dados, dict):
             raise APIBrasilError("Resposta da APIBrasil sem dados do veículo", status_code=response.status_code)
 
+        CsvCompletaService._conferir_blocos(dados, response.status_code)
+
         # Só o bloco "data" é repassado. Os campos do topo (usuário, e-mail, saldo) não devem
         # chegar ao cliente nem ao banco.
         return {"data": dados}
+
+    @staticmethod
+    def _conferir_blocos(dados: dict, status_code: int) -> None:
+        veicular = dados.get("veicular")
+        veicular = veicular if isinstance(veicular, dict) else {}
+        for chave, nome in BLOCOS_OBRIGATORIOS.items():
+            bloco = veicular.get(chave)
+            retorno = bloco.get("status_retorno") if isinstance(bloco, dict) else None
+            codigo = retorno.get("codigo") if isinstance(retorno, dict) else None
+            if str(codigo) != CODIGO_CONCLUIDO:
+                raise APIBrasilError(
+                    f"A consulta de {nome} não foi concluída pelo fornecedor", status_code=status_code
+                )

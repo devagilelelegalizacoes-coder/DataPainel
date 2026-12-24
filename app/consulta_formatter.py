@@ -37,6 +37,8 @@ ROTULOS_TOKENS = {
     "peso": "Peso", "cambio": "Câmbio", "motor": "Motor", "documento": "Documento",
     "observacoes": "Observações", "status": "Situação", "ativo": "Ativo",
     "codigo": "Código", "pais": "País", "estado": "Estado", "sigla": "Sigla",
+    "renainf": "RENAINF", "renajud": "RENAJUD", "ocorrencias": "Ocorrências",
+    "ocorrencia": "Ocorrência", "infracao": "Infração", "comunicado": "Comunicado",
     "emissao": "Emissão", "exercicio": "Exercício", "parcelas": "Parcelas", "parcela": "Parcela",
     "juros": "Juros", "desconto": "Desconto", "montante": "Montante", "tarifa": "Tarifa",
     "renovacao": "Renovação", "transferencia": "Transferência", "faturamento": "Faturamento",
@@ -48,6 +50,9 @@ PALAVRAS_DINHEIRO = {"valor", "preco", "custo", "total", "multa", "multas", "deb
                      "ipva", "tarifa", "montante", "desconto", "dpvat", "juros", "parcela", "parcelas"}
 PALAVRAS_DINHEIRO_FORTES = {"valor", "preco", "custo", "tarifa", "montante", "ipva", "dpvat"}
 PALAVRAS_CONTAGEM = {"quantidade", "qtd", "numero", "codigo", "ano", "parcelas", "exercicio"}
+
+# Palavras que indicam que um campo "documento" é o CPF/CNPJ de alguém.
+PALAVRAS_PESSOA = {"proprietario", "comprador", "vendedor", "financiado", "arrendatario", "infrator", "condutor"}
 
 REGEX_DATA_ISO = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$")
 REGEX_DINHEIRO_TEXTO = re.compile(r"^-?\d+(?:\.\d{3})*,\d{2}$|^-?\d+\.\d{2}$")
@@ -104,7 +109,10 @@ def mascarar_documento(valor) -> str | None:
 
 def _documento_mascarado(chave, valor):
     palavras = _palavras_normalizadas(chave)
-    if palavras & {"cpf", "cnpj"} and isinstance(valor, (str, int)):
+    # O CPF/CNPJ também chega como "documento" (CSV Completa) ou "proprietario_documento".
+    # "Documento" de outra coisa (ex.: número de guia) continua visível.
+    de_pessoa = "documento" in palavras and (palavras == {"documento"} or palavras & PALAVRAS_PESSOA)
+    if (palavras & {"cpf", "cnpj"} or de_pessoa) and isinstance(valor, (str, int)):
         return mascarar_documento(valor)
     return None
 
@@ -160,6 +168,11 @@ def _valor_vazio(valor) -> bool:
     return valor is None or valor == "" or valor == {} or valor == []
 
 
+def _retorno_sem_problema(chave, valor) -> bool:
+    """Controle interno do fornecedor ("consulta concluída"): não interessa ao cliente."""
+    return _normalizar(chave) == "statusretorno" and isinstance(valor, dict) and str(valor.get("codigo")) == "1"
+
+
 def _texto_celula(chave, valor) -> str:
     if isinstance(valor, dict):
         partes = [
@@ -212,7 +225,7 @@ def _percorrer(
             continue
         if topo and controle_topo and _normalizar(chave) in CONTROLE_TOPO:
             continue
-        if _valor_vazio(valor):
+        if _valor_vazio(valor) or _retorno_sem_problema(chave, valor):
             continue
 
         label = humanizar_chave(chave)
