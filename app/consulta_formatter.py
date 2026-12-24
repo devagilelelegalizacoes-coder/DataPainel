@@ -54,6 +54,14 @@ PALAVRAS_CONTAGEM = {"quantidade", "qtd", "numero", "codigo", "ano", "parcelas",
 # Palavras que indicam que um campo "documento" é o CPF/CNPJ de alguém.
 PALAVRAS_PESSOA = {"proprietario", "comprador", "vendedor", "financiado", "arrendatario", "infrator", "condutor"}
 
+# Nomes de campo dos fornecedores que trazem CPF/CNPJ sem dizer "cpf", "cnpj" ou separar as palavras.
+# Comparação sobre a chave normalizada.
+CHAVES_DOCUMENTO = {
+    "documentoproprietarioatual", "documentofinanceira", "financeddocumentnumber", "agentdocumentnumber",
+    "documentofaturado", "numfaturado", "numeroidentificacaofaturado", "numeroidentificacaodofaturado",
+    "numeroidentificacaoimportador", "identimportadora", "cgcfinanceira", "docfaturado",
+}
+
 REGEX_DATA_ISO = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$")
 REGEX_DINHEIRO_TEXTO = re.compile(r"^-?\d+(?:\.\d{3})*,\d{2}$|^-?\d+\.\d{2}$")
 
@@ -112,7 +120,9 @@ def _documento_mascarado(chave, valor):
     # O CPF/CNPJ também chega como "documento" (CSV Completa) ou "proprietario_documento".
     # "Documento" de outra coisa (ex.: número de guia) continua visível.
     de_pessoa = "documento" in palavras and (palavras == {"documento"} or palavras & PALAVRAS_PESSOA)
-    if (palavras & {"cpf", "cnpj"} or de_pessoa) and isinstance(valor, (str, int)):
+    normalizada = _normalizar(chave)
+    do_fornecedor = normalizada in CHAVES_DOCUMENTO or "cpf" in normalizada or "cnpj" in normalizada
+    if (do_fornecedor or de_pessoa) and isinstance(valor, (str, int)):
         return mascarar_documento(valor)
     return None
 

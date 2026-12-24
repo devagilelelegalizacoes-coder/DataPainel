@@ -45,3 +45,26 @@ def test_numero_de_documento_que_nao_e_de_pessoa_continua_visivel():
     view = montar_view({"data": {"numero_documento": "12345678901"}})
 
     assert "12345678901" in str(view)
+
+
+@pytest.mark.parametrize(
+    "chave",
+    [
+        "documentoproprietarioatual",  # Gravame
+        "financedDocumentNumber",  # Gravame, histórico
+        "agentDocumentNumber",
+        "documentofinanceira",
+        "numero_identificacao_faturado",  # Base Nacional
+        "numero_identificacao_do_faturado",  # Base Estadual
+        "documento_faturado",  # Agregados
+        "numFaturado",  # Base Nacional V2
+        "cgc_financeira",
+        "cpfcnpj",
+    ],
+)
+def test_documento_nos_campos_dos_fornecedores_e_mascarado(chave):
+    for documento in ("12345678909", "11222333000181"):
+        view = montar_view({"data": {"historico": [{chave: documento}], "bloco": {chave: documento}}})
+
+        assert documento not in str(view)
+        assert "***" in str(view)
