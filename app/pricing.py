@@ -1,22 +1,20 @@
-import math
-
 from app.database import db_session
 
 
-def custo_interno(tipo) -> int:
-    """Preço de custo para colaboradores (admin e operador): custo da APIBrasil, arredondado para cima, em créditos."""
-    return math.ceil(tipo.custo_apibrasil_centavos / 100)
+def isento(user) -> bool:
+    """Colaboradores (admin e operador) não pagam consultas."""
+    return bool(user["is_admin"] or user["is_operador"])
 
 
 def resolver_custo(user: dict, tipo) -> int:
     """Preço em créditos que este usuário paga por este tipo de consulta.
 
-    Colaboradores (admin e operador) pagam sempre o preço de custo, sem contratos nem segmentos.
-    Para os demais, a prioridade é: contrato individual do cliente > preço padrão do segmento
-    (despachante/agência) > custo_creditos padrão do card.
+    Colaboradores (admin e operador) não pagam nada. Para os demais, a prioridade é:
+    contrato individual do cliente > preço padrão do segmento (despachante/agência) >
+    custo_creditos padrão do card.
     """
-    if user["is_admin"] or user["is_operador"]:
-        return custo_interno(tipo)
+    if isento(user):
+        return 0
 
     with db_session() as conn:
         individual = conn.execute(
