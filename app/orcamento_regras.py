@@ -462,6 +462,8 @@ def _resultado(etapas: dict, dados: dict, aguardando_renavam: bool) -> dict:
     pendencias = []
     if etapas["detran_cadastro"]["status"] == "falha":
         pendencias.append("Cadastro DETRAN não consultado")
+    if etapas["nada_consta"]["status"] == "falha":
+        pendencias.append("Nada consta do DETRAN não consultado")
     if etapas["ipva"]["status"] == "falha":
         pendencias.append("IPVA não consultado")
     if etapas["multas_detran"]["status"] == "falha":
