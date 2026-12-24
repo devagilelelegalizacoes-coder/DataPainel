@@ -88,6 +88,10 @@ sem criar template ou lógica de exibição nova:
   `"data"`), o formatador genérico cai no fallback e **vaza campos internos da resposta** (saldo,
   e-mail da conta) na tela e no PDF do cliente. Sempre conferir `list(resultado.keys())` no teste em
   homolog antes de dar como pronto.
+- **HTTP 200 não significa sucesso.** A APIBrasil devolve erro de negócio com HTTP 200 e `"error": true`.
+  Todo `_handle_response` deve chamar `verificar_erro_negocio(body, response.status_code)` (em
+  `apibrasil/base_nacional_v2.py`) depois do `if not response.ok`, senão o cliente paga pela falha.
+  Incluir o novo tipo em `TIPOS_APIBRASIL` de `tests/test_cobranca_apibrasil.py`.
 - **`whitelabel` às vezes é obrigatório mesmo "opcional" na doc.** `analitico-veicular` e
   `relatorio-veicular` retornam `400 "whitelabel deve ser objeto"` se o campo vier ausente ou `{}`.
   Sempre mandar um `DEFAULT_WHITELABEL` preenchido (empresa, cores, etc.) quando o caller não

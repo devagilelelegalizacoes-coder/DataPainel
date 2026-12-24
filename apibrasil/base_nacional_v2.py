@@ -42,6 +42,33 @@ class APIBrasilTimeoutError(APIBrasilError):
     pass
 
 
+# Campos de controle da resposta: sozinhos, não são resultado de consulta.
+CAMPOS_CONTROLE = ("error", "error_code", "message", "status", "status_code", "code", "success")
+
+
+def verificar_erro_negocio(body, status_code: int) -> None:
+    """Levanta APIBrasilError quando uma resposta HTTP 2xx não traz o resultado da consulta.
+
+    A APIBrasil responde HTTP 200 mesmo quando há erro de negócio: o indicador é o campo "error".
+    Sem esta checagem a consulta é dada como sucesso e o cliente paga por ela.
+    """
+    if not isinstance(body, dict):
+        raise APIBrasilError("Resposta inválida da APIBrasil", status_code=status_code)
+
+    if body.get("error") is True:
+        raise APIBrasilError(
+            body.get("message") or "Consulta não concluída pela APIBrasil",
+            status_code=status_code,
+            error_code=body.get("error_code"),
+        )
+
+    if not any(chave not in CAMPOS_CONTROLE and chave not in CAMPOS_CONTA for chave in body):
+        raise APIBrasilError(
+            body.get("message") or "Resposta da APIBrasil sem dados da consulta",
+            status_code=status_code,
+        )
+
+
 @dataclass(frozen=True)
 class APIBrasilConfig:
     bearer_token: str
@@ -110,6 +137,8 @@ class BaseNacionalV2Service:
             message = body.get("message") or response.reason or "Erro desconhecido"
             error_code = body.get("error") or body.get("error_code")
             raise APIBrasilError(message, status_code=response.status_code, error_code=error_code)
+
+        verificar_erro_negocio(body, response.status_code)
 
         return remover_campos_conta(body)
 
