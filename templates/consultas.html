@@ -33,6 +33,9 @@
       {% else %}
       <button type="button" class="btn-primary btn-sm" disabled>Em breve</button>
       {% endif %}
+      {% if modelos and tipo.id in modelos %}
+      <a href="/consultas/modelo/{{ tipo.id }}" class="link-modelo">👁 Ver modelo</a>
+      {% endif %}
     </div>
     <div class="consulta-card-status">
       <span class="status-tag">

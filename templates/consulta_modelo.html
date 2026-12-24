@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Modelo: {{ tipo.nome }} - {{ get_config().nome_sistema }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <a href="/consultas" class="back-link">&larr; Voltar para consultas</a>
+  <h1>Modelo: {{ tipo.nome }}</h1>
+  <p class="muted">{{ tipo.descricao }} Valor: {{ custo }} crédito{{ 's' if custo != 1 else '' }}.</p>
+</div>
+
+<p class="alert alert-info"><strong>EXEMPLO COM DADOS FICTÍCIOS.</strong> Ver este modelo não gasta créditos. Na consulta real, os campos podem variar conforme o que existir na base para o veículo.</p>
+{% if observacao %}<p class="muted" style="margin-bottom:16px;">{{ observacao }}</p>{% endif %}
+
+{% include "_resultado.html" %}
+{% endblock %}
