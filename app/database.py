@@ -380,6 +380,17 @@ SEED_TIPOS_CONSULTA = [
         "Ex: ABC1234",
         1,
     ),
+    (
+        # Executado em /orcamento, não em /consultas. Preço 0 = gratuito até o admin definir o valor.
+        "orcamento-veicular",
+        "Orçamento Veicular",
+        "Levanta débitos, multas, IPVA e taxas do veículo e calcula o total obrigatório. Cobrado só em placa nova.",
+        "🧮",
+        0,
+        "Placa",
+        "Ex: ABC1D23",
+        1,
+    ),
 ]
 
 
@@ -451,6 +462,7 @@ CAMPOS_INCLUIDOS = {
     "apiplacas-basico-fipe": "Dados básicos do veículo (marca/modelo, cor, ano, município, UF)\nValor de referência FIPE",
     "apiplacas-fipe": "Valor de referência FIPE\nMarca, modelo, ano e código FIPE\nHistórico de valores por mês",
     "leilao": "Análise de risco do veículo\nDados básicos do veículo\nHistórico de registros de leilão (comitente, data, condição)",
+    "orcamento-veicular": "Dados do veículo e proprietário\nNada consta e apreensão (DETRAN)\nIPVA (SEFAZ)\nMultas (DETRAN e Bradesco)\nTaxas GRT\nTotal obrigatório",
     "debitos-v4": "IPVA em aberto\nLicenciamento em aberto\nMultas detalhadas (data, local, valor, artigo, pontos)\nOutros débitos e restrições",
     "score-veicular": "Pontuação de risco do veículo\nParecer elaborado por um operador\nDocumento anexo (quando aplicável)",
     "codigo-seguranca-atpve": "Código de segurança do ATPV-e\nInformado por um operador a partir do documento\nObservação do operador",
@@ -524,6 +536,8 @@ def init_db() -> None:
         _ensure_column(conn, "configuracoes_sistema", "saldo_uniao21_centavos", "saldo_uniao21_centavos INTEGER")
         _ensure_column(conn, "configuracoes_sistema", "saldo_uniao21_atualizado_em", "saldo_uniao21_atualizado_em TIMESTAMP(0)")
         _ensure_column(conn, "configuracoes_sistema", "saldo_minimo_uniao21_centavos", "saldo_minimo_uniao21_centavos INTEGER NOT NULL DEFAULT 5000")
+        _ensure_column(conn, "orcamentos", "custo_creditos", "custo_creditos INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "orcamentos", "custo_fornecedor_centavos", "custo_fornecedor_centavos INTEGER NOT NULL DEFAULT 0")
         _seed_tipos_consulta(conn)
         _ensure_configuracoes(conn)
         _ensure_seed_row(conn, "nacional")
@@ -537,6 +551,7 @@ def init_db() -> None:
         _ensure_seed_row(conn, "apiplacas-completa")
         _ensure_seed_row(conn, "apiplacas-basico-fipe")
         _ensure_seed_row(conn, "apiplacas-fipe")
+        _ensure_seed_row(conn, "orcamento-veicular")
         # Custo pago à APIBrasil por consulta (R$ 4,00). Só preenche se ainda estiver zerado,
         # para não sobrescrever um valor alterado pelo admin.
         conn.execute(

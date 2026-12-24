@@ -498,6 +498,12 @@ def _resultado(etapas: dict, dados: dict, aguardando_renavam: bool) -> dict:
     return {"etapas": etapas, "dados": dados, "aguardando_renavam": False}
 
 
+def entregou_resultado(etapas: dict) -> bool:
+    """True se ao menos uma fonte de situação ou débitos respondeu. Sem nenhuma, não há o que cobrar."""
+    fontes = ("detran_cadastro", "nada_consta", "ipva", "multas_detran", "grm", "grt")
+    return any(etapas[c]["status"] == "ok" for c in fontes)
+
+
 def _alertas(dados: dict) -> list[str]:
     alertas = []
     detran = dados["detran"]

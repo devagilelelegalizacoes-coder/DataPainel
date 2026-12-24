@@ -16,6 +16,17 @@ class ConsultaRegistro:
     status: str
 
 
+def debitar_em(conn, user_id: int, valor: int) -> int:
+    """Debita dentro da transação de quem chama. Se ela for desfeita, o débito também é."""
+    row = conn.execute(
+        "UPDATE users SET credits = credits - %s WHERE id = %s AND credits >= %s RETURNING credits",
+        (valor, user_id, valor),
+    ).fetchone()
+    if row is None:
+        raise SaldoInsuficienteError("Saldo de créditos insuficiente para realizar a consulta")
+    return row["credits"]
+
+
 def debitar_creditos(user_id: int, valor: int) -> int:
     """Debita o valor de forma atômica.
 
@@ -24,13 +35,7 @@ def debitar_creditos(user_id: int, valor: int) -> int:
     mesmo saldo, e nunca existe saldo negativo.
     """
     with db_session() as conn:
-        row = conn.execute(
-            "UPDATE users SET credits = credits - %s WHERE id = %s AND credits >= %s RETURNING credits",
-            (valor, user_id, valor),
-        ).fetchone()
-        if row is None:
-            raise SaldoInsuficienteError("Saldo de créditos insuficiente para realizar a consulta")
-        return row["credits"]
+        return debitar_em(conn, user_id, valor)
 
 
 def estornar_creditos(user_id: int, valor: int) -> int:

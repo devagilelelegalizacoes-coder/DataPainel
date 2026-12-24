@@ -6,14 +6,17 @@
   <p class="muted">
     Consulta #{{ orc.id }} · criada em {{ orc.criado_em }}{% if user.is_admin %} · por {{ orc.usuario_nome }}{% endif %}
     · <span class="badge {{ status_badge }}">{{ status_rotulo }}</span>
+    {% if orc.custo_creditos %}· {{ orc.custo_creditos }} crédito{{ 's' if orc.custo_creditos != 1 else '' }}{% endif %}
   </p>
   <p><a href="/orcamento">← Voltar ao histórico</a></p>
 </div>
 
+{% if erro %}<p class="alert alert-error">{{ erro }}</p>{% endif %}
 {% if orc.mensagem %}<p class="alert alert-error">{{ orc.mensagem }}</p>{% endif %}
 
 {% if orc.status == 'aguardando_renavam' %}
 <h2 class="section-title">Informe o Renavam</h2>
+{% if custo_continuar %}<p class="muted">Continuar custa {{ custo_continuar }} crédito{{ 's' if custo_continuar != 1 else '' }}.</p>{% endif %}
 <form method="post" action="/orcamento/{{ orc.id }}/continuar" class="admin-form">
   <div class="admin-form-row">
     <div>

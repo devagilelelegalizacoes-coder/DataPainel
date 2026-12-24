@@ -304,6 +304,13 @@ tipo usa `consultas.custo_creditos` (o que foi cobrado de verdade, já considera
 — preços especiais por segmento/cliente já refletem aqui automaticamente), não o `custo_creditos`
 padrão do card.
 
+## Cobrança do orçamento veicular
+
+O preço é o do card `orcamento-veicular` (vale `resolver_custo()`), mas o fluxo é o de `/orcamento`.
+Só placa nova é cobrada: a que não tem orçamento `concluido` ou `parcial`. O débito e a devolução ficam
+em `app/orcamento.py`, na mesma transação da mudança de status. Novo status final sem resultado precisa
+devolver os créditos.
+
 ## Sistema de créditos (não mudar o fluxo)
 
 - Custo é definido por tipo em `ConsultaType.custo_creditos` (não existe mais constante global fixa) —
