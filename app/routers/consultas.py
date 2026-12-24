@@ -5,6 +5,7 @@ import logging
 from app.templates import templates
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from app.auth import get_current_user, get_user_by_id
@@ -141,11 +142,11 @@ def consultas_page(request: Request):
 TAMANHO_MAX_DOCUMENTO = 8 * 1024 * 1024  # 8MB antes de comprimir
 
 
-async def _salvar_documentos_consulta(consulta_id: int, tipo, arquivos: list) -> None:
+def _salvar_documentos_consulta(consulta_id: int, tipo, arquivos: list) -> None:
     for nome_documento, arquivo in zip(tipo.lista_documentos_exigidos, arquivos):
         if arquivo is None or not arquivo.filename:
             continue
-        conteudo = await arquivo.read()
+        conteudo = arquivo.file.read()
         if not conteudo or len(conteudo) > TAMANHO_MAX_DOCUMENTO:
             continue
         salvar_documento_consulta(
@@ -169,6 +170,14 @@ async def consultas_submit(
     documento_4: UploadFile | None = File(None),
     documento_5: UploadFile | None = File(None),
 ):
+    # O fornecedor pode levar dezenas de segundos para responder. Fora de uma thread, essa espera
+    # trava o servidor inteiro e nenhuma outra página abre.
+    arquivos = [documento_1, documento_2, documento_3, documento_4, documento_5][:MAX_DOCUMENTOS_EXIGIDOS]
+    return await run_in_threadpool(_processar_consulta, request, tipo_id, placa, arquivos)
+
+
+def _processar_consulta(request: Request, tipo_id: str, placa: str, arquivos: list):
+    """Debita, consulta o fornecedor e registra o resultado (ou estorna), tudo na mesma thread."""
     user = get_current_user(request)
     if not user:
         return RedirectResponse(url="/login", status_code=303)
@@ -177,7 +186,6 @@ async def consultas_submit(
     if tipo is None:
         raise HTTPException(status_code=404, detail="Tipo de consulta não encontrado")
 
-    arquivos = [documento_1, documento_2, documento_3, documento_4, documento_5][:MAX_DOCUMENTOS_EXIGIDOS]
     placa = placa.strip().upper()
     custo = resolver_custo(user, tipo)
     resultado = None
@@ -213,7 +221,7 @@ async def consultas_submit(
                     status="pendente",
                     resultado_resumo="Aguardando atendimento de um operador",
                 )
-                await _salvar_documentos_consulta(consulta_id, tipo, arquivos)
+                _salvar_documentos_consulta(consulta_id, tipo, arquivos)
             except Exception:
                 logger.exception("Falha ao registrar consulta manual %s", tipo.id)
                 estornar_creditos(user["id"], custo)
@@ -257,7 +265,7 @@ async def consultas_submit(
                     resultado_json=resultado_json,
                     custo_apibrasil_centavos=tipo.custo_apibrasil_centavos,
                 )
-                await _salvar_documentos_consulta(consulta_id, tipo, arquivos)
+                _salvar_documentos_consulta(consulta_id, tipo, arquivos)
                 return RedirectResponse(url=f"/consultas/historico/{consulta_id}", status_code=303)
 
     user = get_user_by_id(user["id"])
