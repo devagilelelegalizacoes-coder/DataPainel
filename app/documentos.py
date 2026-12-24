@@ -58,7 +58,15 @@ def detectar_tipo(conteudo: bytes) -> str | None:
 
 async def ler_documento(arquivo: UploadFile) -> tuple[bytes, str]:
     """Lê e valida um upload. Retorna (conteúdo, tipo detectado) ou levanta DocumentoInvalidoError."""
-    conteudo = await arquivo.read(TAMANHO_MAX_DOCUMENTO + 1)
+    return _validar(await arquivo.read(TAMANHO_MAX_DOCUMENTO + 1))
+
+
+def ler_documento_sync(arquivo: UploadFile) -> tuple[bytes, str]:
+    """Igual a ler_documento, para rotas que já rodam numa thread."""
+    return _validar(arquivo.file.read(TAMANHO_MAX_DOCUMENTO + 1))
+
+
+def _validar(conteudo: bytes) -> tuple[bytes, str]:
     if not conteudo:
         raise DocumentoInvalidoError("O arquivo enviado está vazio.")
     if len(conteudo) > TAMANHO_MAX_DOCUMENTO:

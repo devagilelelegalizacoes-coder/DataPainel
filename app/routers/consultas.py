@@ -5,6 +5,7 @@ import logging
 from app.templates import templates
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from app.auth import get_current_user, get_user_by_id
@@ -23,7 +24,7 @@ from app.credits import (
     registrar_consulta,
     salvar_documento_consulta,
 )
-from app.documentos import DocumentoInvalidoError, ler_documento, resposta_documento
+from app.documentos import DocumentoInvalidoError, ler_documento_sync, resposta_documento
 from app.pdf_report import gerar_pdf_consulta
 from app.pricing import resolver_custo, resolver_custos
 from apibrasil.agregados_propria import AgregadosPropriaService
@@ -139,7 +140,7 @@ def consultas_page(request: Request):
     )
 
 
-async def _ler_documentos_exigidos(tipo, arquivos: list) -> list[tuple[str, str, str, bytes]]:
+def _ler_documentos_exigidos(tipo, arquivos: list) -> list[tuple[str, str, str, bytes]]:
     """Lê e valida os documentos exigidos: (nome do documento, nome do arquivo, tipo, conteúdo).
 
     Roda antes da cobrança: documento ausente ou inválido não gera débito nem chamada à API.
@@ -149,7 +150,7 @@ async def _ler_documentos_exigidos(tipo, arquivos: list) -> list[tuple[str, str,
         if arquivo is None or not arquivo.filename:
             raise DocumentoInvalidoError("Envie todos os documentos exigidos para esta consulta.")
         try:
-            conteudo, arquivo_tipo = await ler_documento(arquivo)
+            conteudo, arquivo_tipo = ler_documento_sync(arquivo)
         except DocumentoInvalidoError as exc:
             raise DocumentoInvalidoError(f"{nome_documento}: {exc} Nenhum crédito foi cobrado.") from exc
         documentos.append((nome_documento, arquivo.filename, arquivo_tipo, conteudo))
@@ -179,6 +180,14 @@ async def consultas_submit(
     documento_4: UploadFile | None = File(None),
     documento_5: UploadFile | None = File(None),
 ):
+    # O fornecedor pode levar dezenas de segundos para responder. Fora de uma thread, essa espera
+    # trava o servidor inteiro e nenhuma outra página abre.
+    arquivos = [documento_1, documento_2, documento_3, documento_4, documento_5][:MAX_DOCUMENTOS_EXIGIDOS]
+    return await run_in_threadpool(_processar_consulta, request, tipo_id, placa, arquivos)
+
+
+def _processar_consulta(request: Request, tipo_id: str, placa: str, arquivos: list):
+    """Debita, consulta o fornecedor e registra o resultado (ou estorna), tudo na mesma thread."""
     user = get_current_user(request)
     if not user:
         return RedirectResponse(url="/login", status_code=303)
@@ -187,7 +196,6 @@ async def consultas_submit(
     if tipo is None:
         raise HTTPException(status_code=404, detail="Tipo de consulta não encontrado")
 
-    arquivos = [documento_1, documento_2, documento_3, documento_4, documento_5][:MAX_DOCUMENTOS_EXIGIDOS]
     placa = placa.strip().upper()
     custo = resolver_custo(user, tipo)
     resultado = None
@@ -200,7 +208,7 @@ async def consultas_submit(
         raise HTTPException(status_code=403, detail="Esta consulta não está disponível para o seu segmento")
     else:
         try:
-            documentos = await _ler_documentos_exigidos(tipo, arquivos)
+            documentos = _ler_documentos_exigidos(tipo, arquivos)
         except DocumentoInvalidoError as exc:
             erro = str(exc)
 
