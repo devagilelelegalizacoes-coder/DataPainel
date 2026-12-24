@@ -25,8 +25,8 @@
     <label>CNPJ da loja ou nº da carteirinha de despachante</label>
     <input type="text" name="cnpj_ou_carteirinha" required>
 
-    <label>Documento comprobatório (carteirinha ou CNPJ, foto ou PDF)</label>
-    <input type="file" name="documento" accept="image/*,.pdf" required>
+    <label>Documento comprobatório (carteirinha ou CNPJ, PDF, JPG, PNG ou WEBP, até 8MB)</label>
+    <input type="file" name="documento" accept="{{ accept_documentos }}" required>
 
     <label class="checkbox-line">
       <input type="checkbox" name="aceite_termos" required>

@@ -3,11 +3,13 @@ from fastapi.templating import Jinja2Templates
 from app.chat import contar_conversas_nao_lidas, contar_nao_lidas_cliente
 from app.config_sistema import get_configuracoes
 from app.credits import contar_pendentes_manuais
+from app.documentos import ACCEPT_DOCUMENTOS
 from app.saldo_apibrasil import mensagem_alerta_saldo
 from app.saldo_uniao21 import mensagem_alerta_saldo as mensagem_alerta_saldo_uniao21
 
 templates = Jinja2Templates(directory="templates")
 templates.env.globals["get_config"] = get_configuracoes
+templates.env.globals["accept_documentos"] = ACCEPT_DOCUMENTOS
 
 
 def get_chat_nao_lidas(user: dict) -> int:

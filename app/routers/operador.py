@@ -2,7 +2,7 @@ import gzip
 import json
 from app.templates import templates
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from app.auth import (
@@ -33,10 +33,9 @@ from app.credits import (
     marcar_consulta_manual_erro,
     reivindicar_consulta,
 )
+from app.documentos import DocumentoInvalidoError, ler_documento, resposta_documento
 
 router = APIRouter()
-
-TAMANHO_MAX_ANEXO = 8 * 1024 * 1024  # 8MB antes de comprimir
 
 
 def _exigir_operador(request: Request):
@@ -99,11 +98,7 @@ def operador_cadastro_documento(request: Request, user_id: int):
         raise HTTPException(status_code=404, detail="Documento não encontrado")
 
     conteudo = gzip.decompress(documento["documento_blob"])
-    return Response(
-        content=conteudo,
-        media_type=documento["documento_tipo"] or "application/octet-stream",
-        headers={"Content-Disposition": f'inline; filename="{documento["documento_nome"]}"'},
-    )
+    return resposta_documento(conteudo, documento["documento_nome"])
 
 
 @router.post("/operador/cadastros/{user_id}/aprovar")
@@ -240,11 +235,7 @@ def operador_documento_download(request: Request, consulta_id: int, doc_id: int)
         raise HTTPException(status_code=404, detail="Documento não encontrado")
 
     conteudo = gzip.decompress(documento["arquivo_blob"])
-    return Response(
-        content=conteudo,
-        media_type=documento["arquivo_tipo"] or "application/octet-stream",
-        headers={"Content-Disposition": f'inline; filename="{documento["arquivo_nome"]}"'},
-    )
+    return resposta_documento(conteudo, documento["arquivo_nome"])
 
 
 @router.post("/operador/{consulta_id}/concluir")
@@ -270,8 +261,9 @@ async def operador_concluir(
     anexo_tamanho_original = None
 
     if arquivo is not None and arquivo.filename:
-        conteudo = await arquivo.read()
-        if len(conteudo) > TAMANHO_MAX_ANEXO:
+        try:
+            conteudo, anexo_tipo = await ler_documento(arquivo)
+        except DocumentoInvalidoError as exc:
             tipo = get_consulta_type(consulta["tipo"])
             return templates.TemplateResponse(
                 request,
@@ -280,14 +272,15 @@ async def operador_concluir(
                     "user": user,
                     "consulta": consulta,
                     "tipo": tipo,
-                    "erro": "Arquivo muito grande (máximo 8MB).",
+                    "documentos": listar_documentos_consulta(consulta_id),
+                    "observacao": observacao,
+                    "erro": str(exc),
                 },
                 status_code=400,
             )
         anexo_tamanho_original = len(conteudo)
         anexo_blob = gzip.compress(conteudo, compresslevel=6)
         anexo_nome = arquivo.filename
-        anexo_tipo = arquivo.content_type
 
     dados_resultado = {"observacao_operador": observacao.strip()} if observacao.strip() else {}
     if anexo_nome:

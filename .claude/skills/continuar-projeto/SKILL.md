@@ -162,6 +162,14 @@ corta silenciosamente qualquer item além do 5º ao salvar — não remover esse
   de executar o serviço. Mesma exibição em `consulta_detalhe.html` e `operador_atender.html`
   (`documentos-lista`).
 
+### Validação e entrega de arquivos enviados
+
+Todo upload de documento passa por `ler_documento()` e toda entrega passa por `resposta_documento()`,
+em `app/documentos.py`. **Nunca usar `arquivo.content_type` nem a extensão para decidir o tipo**: quem
+envia escolhe os dois, e um HTML servido inline roda com a sessão do operador. Só PDF, JPG, PNG e WEBP
+são aceitos, conferidos pelo conteúdo, e a validação acontece antes de debitar créditos. Arquivo antigo
+de outro tipo só pode ser baixado. Testes em `tests/test_documentos.py`.
+
 ## Pré-cadastro e aprovação de clientes (agências/despachantes)
 
 Serviço é fechado: só agências de veículos e despachantes usam. `/registro` **não cria conta ativa**

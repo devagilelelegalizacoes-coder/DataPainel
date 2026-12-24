@@ -99,7 +99,7 @@
       const input = document.createElement("input");
       input.type = "file";
       input.name = "documento_" + (indice + 1);
-      input.accept = "image/*,.pdf";
+      input.accept = {{ accept_documentos|tojson }};
       input.required = true;
       container.appendChild(label);
       container.appendChild(input);
