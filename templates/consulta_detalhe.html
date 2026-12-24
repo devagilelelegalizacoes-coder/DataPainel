@@ -26,7 +26,10 @@
 </div>
 {% endif %}
 
-{% if consulta.status in ("pendente", "em_atendimento") %}
+{% if consulta.status == "processando" %}
+<p class="alert alert-info">⏳ Documento em emissão. A tela se atualiza sozinha; você também pode voltar depois, sem custo adicional.</p>
+<script>setTimeout(function () { window.location.reload(); }, 15000);</script>
+{% elif consulta.status in ("pendente", "em_atendimento") %}
 <p class="alert alert-info">⏳ Sua consulta está {{ "aguardando um operador" if consulta.status == "pendente" else "sendo processada por um operador" }}. Assim que for concluída, o resultado aparece aqui automaticamente — sem custo adicional.</p>
 {% elif consulta.status == "erro" %}
 <p class="alert alert-error">{{ consulta.erro_mensagem or "Esta consulta não retornou dados." }}</p>

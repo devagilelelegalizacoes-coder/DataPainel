@@ -4,8 +4,9 @@ Autenticação: cabeçalho `Authorization: Bearer <token>` em todas as rotas.
 Configuração (.env):
   UNIAO21_BASE_URL   obrigatório. Host: https://chatwoot-apiconsultas.we8hux.easypanel.host
                      (API "CONSULTA FACIL VEICULAR DESPACHANTE 2.0"; os caminhos já trazem /uniao21)
-  UNIAO21_TOKEN      obrigatório. Access token obtido em POST {BASE_URL}/token (OAuth2 password:
-                     formulário com username e password). Não é uma chave fixa.
+  UNIAO21_TOKEN      opcional. Access token fixo. Ele expira: sem ele, ou quando a API responde 401,
+                     o login é feito em POST {BASE_URL}/token com CONSULTA_API_USER e
+                     CONSULTA_API_PASSWORD (as mesmas credenciais do orçamento).
   UNIAO21_TIMEOUT    opcional, segundos (padrão 30)
 
 Corpos (schemas do OpenAPI da API):
@@ -52,7 +53,11 @@ class Uniao21Service:
         base_url: str,
         timeout: int = TIMEOUT_PADRAO,
         http_client: Optional[requests.Session] = None,
+        usuario: Optional[str] = None,
+        senha: Optional[str] = None,
     ) -> None:
+        self._usuario = usuario
+        self._senha = senha
         self._token = token
         self._base_url = base_url.rstrip("/")
         self._timeout = timeout
@@ -63,8 +68,10 @@ class Uniao21Service:
     @classmethod
     def from_env(cls) -> "Uniao21Service":
         token = os.getenv("UNIAO21_TOKEN")
-        if not token:
-            raise RuntimeError("UNIAO21_TOKEN não configurado no ambiente (.env)")
+        usuario = os.getenv("CONSULTA_API_USER")
+        senha = os.getenv("CONSULTA_API_PASSWORD")
+        if not token and not (usuario and senha):
+            raise RuntimeError("Configure CONSULTA_API_USER e CONSULTA_API_PASSWORD (ou UNIAO21_TOKEN) no .env")
         base_url = os.getenv("UNIAO21_BASE_URL")
         if not base_url:
             raise RuntimeError("UNIAO21_BASE_URL não configurado no ambiente (.env)")
@@ -72,11 +79,40 @@ class Uniao21Service:
             token=token,
             base_url=base_url,
             timeout=int(os.getenv("UNIAO21_TIMEOUT", TIMEOUT_PADRAO)),
+            usuario=usuario,
+            senha=senha,
         )
 
     # ---------- transporte ----------
 
+    def _login(self) -> None:
+        try:
+            response = self._http.request(
+                "POST",
+                f"{self._base_url}/token",
+                data={"grant_type": "password", "username": self._usuario, "password": self._senha},
+                headers={"Accept": "application/json"},
+                timeout=self._timeout,
+            )
+            token = response.json().get("access_token") if response.ok else None
+        except (requests.RequestException, ValueError, AttributeError) as exc:
+            raise APIBrasilError("Falha no login da União 21", status_code=0) from exc
+        if not token:
+            raise APIBrasilError("Serviço indisponível: login da União 21 recusado", status_code=401)
+        self._token = token
+
     def _enviar(self, metodo: str, caminho: str, corpo: Any = None) -> requests.Response:
+        pode_logar = bool(self._usuario and self._senha)
+        if not self._token and pode_logar:
+            self._login()
+        response = self._enviar_uma_vez(metodo, caminho, corpo)
+        if response.status_code == 401 and pode_logar:
+            # 401 significa que nada foi executado, então repetir não cobra duas vezes.
+            self._login()
+            response = self._enviar_uma_vez(metodo, caminho, corpo)
+        return response
+
+    def _enviar_uma_vez(self, metodo: str, caminho: str, corpo: Any) -> requests.Response:
         url = f"{self._base_url}{caminho}"
         headers = {"Authorization": f"Bearer {self._token}", "Accept": "application/json"}
         if corpo is not None:

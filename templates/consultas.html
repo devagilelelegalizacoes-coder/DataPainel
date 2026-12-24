@@ -83,6 +83,10 @@
     <form id="modal-form" method="post" action="" enctype="multipart/form-data">
       <label id="modal-label" for="modal-input">Placa</label>
       <input id="modal-input" type="text" name="placa" required maxlength="8" style="text-transform:uppercase">
+      <div id="modal-renavam" hidden>
+        <label for="modal-renavam-input">Renavam</label>
+        <input id="modal-renavam-input" type="text" name="renavam" maxlength="11" inputmode="numeric" disabled>
+      </div>
       <div id="modal-documentos" class="documentos-upload-list"></div>
       <button type="submit" class="btn-primary">Confirmar consulta</button>
     </form>
@@ -95,6 +99,12 @@
     document.getElementById("modal-label").textContent = label;
     document.getElementById("modal-input").placeholder = placeholder;
     document.getElementById("modal-form").action = "/consultas/" + tipoId;
+    document.getElementById("modal-input").maxLength = label === "Chassi" ? 17 : 8;
+    const pedeRenavam = tipoId === "uniao21-atpv";
+    const renavam = document.getElementById("modal-renavam-input");
+    document.getElementById("modal-renavam").hidden = !pedeRenavam;
+    renavam.disabled = !pedeRenavam;
+    renavam.required = pedeRenavam;
 
     const container = document.getElementById("modal-documentos");
     container.innerHTML = "";

@@ -550,6 +550,25 @@ def _ensure_campos_incluidos(conn: psycopg.Connection) -> None:
             )
 
 
+def _ensure_tipos_uniao21(conn: psycopg.Connection) -> None:
+    """Cards das emissões automáticas. Nascem desativados: o admin confere o preço e ativa."""
+    from app.uniao21_emissao import SERVICOS
+
+    for tipo_id, s in SERVICOS.items():
+        chassi = s.parametro == "chassi"
+        conn.execute(
+            """
+            INSERT INTO tipos_consulta
+                (id, nome, descricao, icone, custo_creditos, campo_label, campo_placeholder, disponivel,
+                 campos_incluidos, custo_apibrasil_centavos)
+            VALUES (%s, %s, %s, '📄', %s, %s, %s, 0, 'Documento oficial em PDF\nEmissão automática', %s)
+            ON CONFLICT (id) DO NOTHING
+            """,
+            (tipo_id, s.nome, s.descricao, s.preco_creditos, "Chassi" if chassi else "Placa",
+             "17 caracteres" if chassi else "Ex: ABC1D23", s.custo_centavos),
+        )
+
+
 def _ensure_admin_exists(conn: psycopg.Connection) -> None:
     has_admin = conn.execute("SELECT COUNT(*) AS n FROM users WHERE is_admin = 1").fetchone()["n"]
     if has_admin:
@@ -583,6 +602,7 @@ def init_db() -> None:
         _ensure_column(conn, "consultas", "anexo_tipo", "anexo_tipo TEXT")
         _ensure_column(conn, "consultas", "anexo_tamanho_original", "anexo_tamanho_original INTEGER")
         _ensure_column(conn, "consultas", "custo_apibrasil_centavos", "custo_apibrasil_centavos INTEGER")
+        _ensure_column(conn, "consultas", "fornecedor_id", "fornecedor_id TEXT")
         _ensure_column(conn, "users", "is_admin", "is_admin INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "users", "is_operador", "is_operador INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "users", "status", "status TEXT NOT NULL DEFAULT 'aprovado'")
@@ -649,4 +669,5 @@ def init_db() -> None:
         _ensure_seed_row(conn, "codigo-seguranca-crlv")
         _ensure_tipo_manual(conn, "codigo-seguranca-crlv")
         _ensure_campos_incluidos(conn)
+        _ensure_tipos_uniao21(conn)
         _ensure_admin_exists(conn)
