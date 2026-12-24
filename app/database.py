@@ -371,6 +371,56 @@ SEED_TIPOS_CONSULTA = [
         0,
     ),
     (
+        "apiplacas-basico",
+        "Básico (API Placas)",
+        "Dados básicos do veículo: marca/modelo, cor, ano, município e UF.",
+        "🪪",
+        1,
+        "Placa",
+        "Ex: ABC1234",
+        0,
+    ),
+    (
+        "apiplacas-chassi",
+        "Chassi (API Placas)",
+        "Número do chassi do veículo vinculado à placa.",
+        "🔢",
+        1,
+        "Placa",
+        "Ex: ABC1234",
+        0,
+    ),
+    (
+        "apiplacas-renavam",
+        "Renavam (API Placas)",
+        "Número do Renavam do veículo vinculado à placa.",
+        "🆔",
+        1,
+        "Placa",
+        "Ex: ABC1234",
+        0,
+    ),
+    (
+        "apiplacas-motor",
+        "Motor (API Placas)",
+        "Número do motor do veículo vinculado à placa.",
+        "⚙️",
+        1,
+        "Placa",
+        "Ex: ABC1234",
+        0,
+    ),
+    (
+        "apiplacas-motor-chassi",
+        "Motor + Chassi (API Placas)",
+        "Números do motor e do chassi do veículo vinculados à placa.",
+        "🔧",
+        1,
+        "Placa",
+        "Ex: ABC1234",
+        0,
+    ),
+    (
         "debitos-v4",
         "Débitos e Multas",
         "Consulta de IPVA, licenciamento, multas e outros débitos em aberto vinculados à placa.",
@@ -448,6 +498,19 @@ def _ensure_debitos_v4_migrado(conn: psycopg.Connection) -> None:
         _ensure_seed_row(conn, "debitos-v4")
 
 
+# Consultas combinadas somam um produto por bloco; a completa tem preço único.
+CUSTOS_APIPLACAS_CENTAVOS = {
+    "apiplacas-basico": 3,
+    "apiplacas-fipe": 5,
+    "apiplacas-basico-fipe": 8,
+    "apiplacas-chassi": 12,
+    "apiplacas-renavam": 12,
+    "apiplacas-motor": 12,
+    "apiplacas-motor-chassi": 24,
+    "apiplacas-completa": 20,
+}
+
+
 CAMPOS_INCLUIDOS = {
     "base-nacional-v2": "Dados do veículo\nMarca, modelo, ano, cor, chassi, motor, renavam\nRestrições (roubo/furto, judicial, tributária)\nSituação e município",
     "nacional": "Dados do veículo e proprietário\nRestrições gerais e RENAJUD\nComunicação de venda\nGravame comercial (financiadora, contrato, tipo de transação)",
@@ -461,6 +524,11 @@ CAMPOS_INCLUIDOS = {
     "apiplacas-completa": "Dados básicos do veículo (marca/modelo, cor, ano, município, UF, origem, espécie, tipo, combustível)\nMotor e chassi\nRenavam",
     "apiplacas-basico-fipe": "Dados básicos do veículo (marca/modelo, cor, ano, município, UF)\nValor de referência FIPE",
     "apiplacas-fipe": "Valor de referência FIPE\nMarca, modelo, ano e código FIPE\nHistórico de valores por mês",
+    "apiplacas-basico": "Dados básicos do veículo (marca/modelo, cor, ano, município, UF)",
+    "apiplacas-chassi": "Número do chassi",
+    "apiplacas-renavam": "Número do Renavam",
+    "apiplacas-motor": "Número do motor",
+    "apiplacas-motor-chassi": "Número do motor\nNúmero do chassi",
     "leilao": "Análise de risco do veículo\nDados básicos do veículo\nHistórico de registros de leilão (comitente, data, condição)",
     "orcamento-veicular": "Dados do veículo e proprietário\nNada consta e apreensão (DETRAN)\nIPVA (SEFAZ)\nMultas (DETRAN e Bradesco)\nTaxas GRT\nTotal obrigatório",
     "debitos-v4": "IPVA em aberto\nLicenciamento em aberto\nMultas detalhadas (data, local, valor, artigo, pontos)\nOutros débitos e restrições",
@@ -551,6 +619,11 @@ def init_db() -> None:
         _ensure_seed_row(conn, "apiplacas-completa")
         _ensure_seed_row(conn, "apiplacas-basico-fipe")
         _ensure_seed_row(conn, "apiplacas-fipe")
+        _ensure_seed_row(conn, "apiplacas-basico")
+        _ensure_seed_row(conn, "apiplacas-chassi")
+        _ensure_seed_row(conn, "apiplacas-renavam")
+        _ensure_seed_row(conn, "apiplacas-motor")
+        _ensure_seed_row(conn, "apiplacas-motor-chassi")
         _ensure_seed_row(conn, "orcamento-veicular")
         # Custo pago à APIBrasil por consulta (R$ 4,00). Só preenche se ainda estiver zerado,
         # para não sobrescrever um valor alterado pelo admin.
@@ -562,6 +635,13 @@ def init_db() -> None:
             "UPDATE tipos_consulta SET nome = 'Multas RENAINF e Comunicação de Venda' "
             "WHERE id = 'csv-completa' AND nome = 'CSV Completa'"
         )
+        # Custo pago à API Placas por consulta, em centavos (página de valores, dez/2026).
+        # Também só preenche se ainda estiver zerado.
+        for tipo_id, centavos in CUSTOS_APIPLACAS_CENTAVOS.items():
+            conn.execute(
+                "UPDATE tipos_consulta SET custo_apibrasil_centavos = %s WHERE id = %s AND custo_apibrasil_centavos = 0",
+                (centavos, tipo_id),
+            )
         _ensure_debitos_v4_migrado(conn)
         _ensure_tipo_manual(conn, "score-veicular")
         _ensure_seed_row(conn, "codigo-seguranca-atpve")

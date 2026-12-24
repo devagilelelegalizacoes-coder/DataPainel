@@ -2,17 +2,19 @@
 
 Autenticação: cabeçalho `Authorization: Bearer <token>` em todas as rotas.
 Rotas usadas pelo sistema:
+  /basico, /chassi, /renavam, /motor, /fipe   um bloco, uma cobrança
+  /basico-fipe, /motor-chassi                 dois blocos, uma cobrança por bloco
   /completa/{placa}      basico + motor + chassi + renavam (uma cobrança vehicle_full)
-  /basico-fipe/{placa}   basico + fipe
-  /fipe/{placa}          fipe
   /saldo                 saldo da conta (sem cobrança)
 
-Os erros de negócio vêm em HTTP 4xx com `code` e `message`. Quando um bloco vem com
-`error: true`, a consulta é tratada como falha.
+Os erros vêm em HTTP 4xx/5xx com `error: true`, `message`, `codigo` e `request_id`, e não são
+cobrados pela API Placas. A consulta também é tratada como falha quando um bloco vem com
+`error: true` ou quando falta um dos blocos que a rota promete.
 """
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import Optional
 
@@ -20,17 +22,36 @@ import requests
 
 from apibrasil.base_nacional_v2 import APIBrasilError, APIBrasilTimeoutError, sessao_apibrasil
 
+logger = logging.getLogger(__name__)
+
 BASE_URL_PADRAO = "https://wdapi2.com.br/v3"
 TIMEOUT_PADRAO = 30
 
 # Campos de controle da resposta, que não são blocos de dados.
-CAMPOS_CONTROLE = {"execucao_total", "error", "message", "status_code"}
+CAMPOS_CONTROLE = {"execucao_total", "error", "message", "status_code", "codigo", "request_id"}
 
 # Rota de cada consulta do sistema (tipo_id -> caminho da API)
 ROTAS = {
     "apiplacas-completa": "/completa/{placa}",
     "apiplacas-basico-fipe": "/basico-fipe/{placa}",
     "apiplacas-fipe": "/fipe/{placa}",
+    "apiplacas-basico": "/basico/{placa}",
+    "apiplacas-chassi": "/chassi/{placa}",
+    "apiplacas-renavam": "/renavam/{placa}",
+    "apiplacas-motor": "/motor/{placa}",
+    "apiplacas-motor-chassi": "/motor-chassi/{placa}",
+}
+
+# Blocos que cada consulta precisa devolver para ser cobrada do cliente
+BLOCOS_ESPERADOS = {
+    "apiplacas-completa": ("basico", "motor", "chassi", "renavam"),
+    "apiplacas-basico-fipe": ("basico", "fipe"),
+    "apiplacas-fipe": ("fipe",),
+    "apiplacas-basico": ("basico",),
+    "apiplacas-chassi": ("chassi",),
+    "apiplacas-renavam": ("renavam",),
+    "apiplacas-motor": ("motor",),
+    "apiplacas-motor-chassi": ("motor", "chassi"),
 }
 
 
@@ -77,10 +98,15 @@ class ApiPlacasService:
             body = {}
 
         if not response.ok:
-            code = body.get("code") if isinstance(body, dict) else None
+            if isinstance(body, dict) and body.get("request_id"):
+                # Identificador que o suporte da API Placas pede.
+                logger.warning("API Placas HTTP %s, request_id %s", response.status_code, body["request_id"])
+            code = body.get("codigo") if isinstance(body, dict) else None
             message = body.get("message") if isinstance(body, dict) else None
             if code == "saldo_insuficiente" or response.status_code == 402:
                 raise APIBrasilError("Saldo insuficiente na API Placas", status_code=402, error_code=code)
+            if code == "not_found":
+                raise APIBrasilError("Serviço indisponível: rota da API Placas não encontrada", status_code=404, error_code=code)
             if code == "placa_nao_encontrada" or response.status_code == 404:
                 raise APIBrasilError(
                     message or "Nenhum registro encontrado para a placa informada",
@@ -113,7 +139,11 @@ class ApiPlacasService:
 
     def consultar_placa(self, tipo_id: str, placa: str) -> dict:
         caminho = ROTAS[tipo_id].format(placa=placa)
-        return self._get(caminho)
+        resultado = self._get(caminho)
+        faltando = [nome for nome in BLOCOS_ESPERADOS[tipo_id] if not resultado["data"].get(nome)]
+        if faltando:
+            raise APIBrasilError(f"A API Placas não devolveu: {', '.join(faltando)}", status_code=200)
+        return resultado
 
     def saldo_centavos(self) -> int | None:
         """Saldo da conta na API Placas, em centavos, ou None se a resposta não trouxer o campo."""
