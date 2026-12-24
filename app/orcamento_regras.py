@@ -3,6 +3,8 @@
 Este módulo não acessa banco nem HTTP. Recebe:
   - `api`: objeto com os métodos de apibrasil.consulta_facil.ConsultaFacilClient;
   - `cache`: objeto com get(placa) e set(placa, renavam, chassi, dados) para a identificação paga;
+  - `buscar_renavam` (opcional): consulta o Renavam pela placa em outra fonte, quando a API não o traz.
+    Devolve (renavam, motivo da falha).
   - `progresso`: função chamada a cada mudança de etapa, com (etapas, dados).
 Assim os cenários da especificação são testados com respostas simuladas, sem chamar a API paga.
 """
@@ -202,6 +204,7 @@ def executar(
     api: Any,
     cache: Any,
     progresso: Callable[[dict, dict], None],
+    buscar_renavam: Optional[Callable[[str], tuple]] = None,
 ) -> dict:
     etapas = {chave: {"status": "aguardando", "motivo": None} for chave, _ in ETAPAS}
     dados: dict = {
@@ -246,6 +249,7 @@ def executar(
     veiculo: dict = {}
     renavam: Optional[str] = None
     chassi_fonte: Any = None
+    em_cache: Optional[dict] = None
     try:
         em_cache = cache.get(placa)
         if em_cache and em_cache.get("renavam"):
@@ -272,13 +276,20 @@ def executar(
                 "uf": _pegar(basico, "uf"),
                 "combustivel": _pegar(basico, "combustivel"),
             }
-            if renavam:
-                cache.set(placa, renavam, normalizar_chassi(chassi_fonte), veiculo)
     except ConsultaFacilError as exc:
         marcar("identificacao", "falha", str(exc))
         # Se o usuário já informou o Renavam, o pipeline segue com ele; senão, para e pede o Renavam.
         renavam = normalizar_renavam(renavam_informado)
         chassi_fonte = None
+
+    motivo_extra = None
+    if not renavam and buscar_renavam:
+        encontrado, motivo_extra = buscar_renavam(placa)
+        renavam = normalizar_renavam(encontrado)
+        if renavam:
+            motivo_id.append("Renavam obtido na API Placas")
+    if renavam and not renavam_informado and not (em_cache and em_cache.get("renavam")):
+        cache.set(placa, renavam, normalizar_chassi(chassi_fonte), veiculo)
 
     chassi = normalizar_chassi(chassi_fonte) or normalizar_chassi(chassi_informado)
     dados["veiculo"] = veiculo
@@ -288,7 +299,8 @@ def executar(
     if not renavam:
         # Se a API já falhou, a mensagem dela fica; senão, pedimos o Renavam ao usuário.
         if etapas["identificacao"]["status"] != "falha":
-            marcar("identificacao", "falha", "Renavam não encontrado. Informe o Renavam para continuar.")
+            detalhe = f" API Placas: {motivo_extra}." if motivo_extra else ""
+            marcar("identificacao", "falha", f"Renavam não encontrado.{detalhe} Informe o Renavam para continuar.")
         return _resultado(etapas, dados, aguardando_renavam=True)
 
     if not chassi:

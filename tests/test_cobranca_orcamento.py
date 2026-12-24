@@ -25,6 +25,7 @@ PRECO = 5
 @pytest.fixture
 def usuario(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", os.environ["TEST_DATABASE_URL"])
+    monkeypatch.delenv("APIPLACAS_TOKEN", raising=False)
     database.close_pool()
     database.init_db()
     with database.db_session() as conn:

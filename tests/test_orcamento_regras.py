@@ -3,7 +3,11 @@
 Rodar na raiz do projeto: python -m pytest
 """
 
+import pytest
+
+from apibrasil.apiplacas import ApiPlacasService
 from apibrasil.consulta_facil import ConsultaFacilError
+from app.orcamento import buscar_renavam_apiplacas
 from app.orcamento_regras import executar
 
 PLACA = "ABC1D23"
@@ -84,3 +88,37 @@ def test_falha_no_nada_consta_fica_parcial():
     assert out["dados"]["resumo"]["situacao"] == "parcial"
     assert out["dados"]["resumo"]["pendencias"] == ["Nada consta do DETRAN não consultado"]
     assert {i["valor"] for i in out["dados"]["nada_consta_itens"]} == {"não foi possível consultar"}
+
+
+class ApiSemRenavam(ApiSimulada):
+    def completa(self, placa):
+        return {
+            "renavam": {"error": True, "message": "Renavam não disponível"},
+            "chassi": {"dados": {"chassi": CHASSI}},
+        }
+
+
+def test_sem_renavam_na_api_usa_a_api_placas():
+    out = executar(PLACA, None, None, None, ApiSemRenavam(), CacheVazio(), lambda e, d: None,
+                   buscar_renavam=lambda placa: ("123456789", None))
+
+    assert out["dados"]["renavam"] == "00123456789"
+    assert out["dados"]["chassi"] == CHASSI
+    assert out["dados"]["resumo"]["situacao"] == "concluido"
+    assert "API Placas" in out["etapas"]["identificacao"]["motivo"]
+
+
+def test_sem_renavam_em_nenhuma_fonte_pede_ao_usuario():
+    out = executar(PLACA, None, None, None, ApiSemRenavam(), CacheVazio(), lambda e, d: None,
+                   buscar_renavam=lambda placa: (None, "Renavam não disponível"))
+
+    assert out["aguardando_renavam"]
+    assert "API Placas: Renavam não disponível" in out["etapas"]["identificacao"]["motivo"]
+
+
+@pytest.mark.parametrize("bloco", [{"error": False, "dados": {"renavam": "00123456789"}}, {"renavam": "00123456789"}])
+def test_le_o_renavam_da_resposta_da_api_placas(monkeypatch, bloco):
+    monkeypatch.setattr(ApiPlacasService, "from_env", classmethod(lambda cls: cls("token-de-teste")))
+    monkeypatch.setattr(ApiPlacasService, "_get", lambda self, caminho: {"data": {"renavam": bloco}})
+
+    assert buscar_renavam_apiplacas(PLACA) == ("00123456789", None)
