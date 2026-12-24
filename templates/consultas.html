@@ -12,7 +12,7 @@
   {% for tipo in tipos %}
   {% set custo_atual = precos[tipo.id] if precos and tipo.id in precos else tipo.custo_creditos %}
   <div class="consulta-card {% if not tipo.disponivel %}consulta-card-disabled{% endif %}">
-    {% if custo_atual != tipo.custo_creditos %}<span class="card-ribbon">✦ preço especial</span>{% endif %}
+    {% if custo_atual != tipo.custo_creditos and not (user.is_admin or user.is_operador) %}<span class="card-ribbon">✦ preço especial</span>{% endif %}
     <div class="consulta-card-icon">{{ tipo.icone }}</div>
     <h3>{{ tipo.nome }}</h3>
     <p class="consulta-card-desc">{{ tipo.descricao }}</p>
@@ -44,7 +44,7 @@
       </span>
       <span class="consulta-card-price">
         <span class="price-label">valor</span>
-        {{ custo_atual }} crédito{{ 's' if custo_atual != 1 else '' }}
+        {% if user.is_admin or user.is_operador %}Sem custo{% else %}{{ custo_atual }} crédito{{ 's' if custo_atual != 1 else '' }}{% endif %}
       </span>
     </div>
   </div>
