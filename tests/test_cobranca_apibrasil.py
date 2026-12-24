@@ -197,3 +197,28 @@ def test_agrupados_com_bloco_com_erro_devolve_credito(cenario, blocos):
 
     assert cenario.saldo == SALDO_INICIAL
     assert registro["status"] == "erro"
+
+
+def test_agrupados_com_erro_so_no_resumo_devolve_credito(cenario):
+    corpo = {
+        "error": False,
+        "veicular-agrupados": {"agregados-propria": {"error": False, "data": DADOS}},
+        "agrupados_errors": [{"tipo": "fipe"}],
+    }
+    _, registro = consultar(cenario, "veicular-agrupados", corpo)
+
+    assert cenario.saldo == SALDO_INICIAL
+    assert registro["status"] == "erro"
+
+
+def test_agrupados_no_formato_documentado_cobra(cenario):
+    """Formato do exemplo em doc.apibrasil.io (um bloco por consulta, lista de erros vazia)."""
+    blocos = {
+        nome: {"error": False, "data": DADOS}
+        for nome in ("agregados-propria", "fipe", "proprietario-atual")
+    }
+    corpo = {"error": False, "veicular-agrupados": blocos, "agrupados_errors": []}
+    _, registro = consultar(cenario, "veicular-agrupados", corpo)
+
+    assert cenario.saldo == SALDO_INICIAL - CUSTO
+    assert registro["status"] == "sucesso"

@@ -106,6 +106,12 @@ class VeicularAgrupadosService:
 
         # Cada consulta agrupada vem em um bloco, que pode falhar sozinho. Como na API Placas,
         # qualquer bloco com erro invalida a consulta inteira e o crédito é devolvido.
+        # A lista "agrupados_errors" (documentada pelo fornecedor) acusa a falha mesmo sem o bloco.
+        if body.get("agrupados_errors"):
+            raise APIBrasilError(
+                "Parte da consulta não foi concluída pela APIBrasil", status_code=response.status_code
+            )
+
         blocos = body.get("data")
         if not blocos:
             raise APIBrasilError("Resposta da APIBrasil sem dados da consulta", status_code=response.status_code)
