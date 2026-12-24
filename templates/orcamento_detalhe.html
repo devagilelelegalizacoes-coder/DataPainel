@@ -65,7 +65,8 @@
 </table>
 </div>
 
-{% if resumo %}
+{# Parado pedindo o Renavam não tem totais para mostrar. #}
+{% if resumo and resumo.situacao != 'aguardando_renavam' %}
 {% if dados.alertas %}
 <h2 class="section-title">Alertas</h2>
 <ul>

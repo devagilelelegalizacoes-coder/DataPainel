@@ -8,9 +8,13 @@ A API paga é sempre simulada.
 import os
 
 import pytest
+from starlette.requests import Request
 
+from apibrasil.consulta_facil import ConsultaFacilError
 from app import database, orcamento
+from app.auth import get_user_by_id
 from app.credits import SaldoInsuficienteError
+from app.routers import orcamento as rotas
 from test_orcamento_regras import ApiSimulada
 
 pytestmark = pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="sem TEST_DATABASE_URL")
@@ -21,6 +25,7 @@ PRECO = 5
 @pytest.fixture
 def usuario(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", os.environ["TEST_DATABASE_URL"])
+    monkeypatch.delenv("APIPLACAS_TOKEN", raising=False)
     database.close_pool()
     database.init_db()
     with database.db_session() as conn:
@@ -123,3 +128,21 @@ def test_sem_renavam_devolve_e_cobra_ao_continuar(usuario, monkeypatch):
     assert saldo(user_id) == 15
     assert not orcamento.reiniciar(orc_id, user_id, "00123456789", None, None, custo_creditos=PRECO)
     assert saldo(user_id) == 15
+
+
+def test_tela_abre_quando_a_identificacao_falha(usuario, monkeypatch):
+    class ApiSemIdentificacao(ApiSimulada):
+        def completa(self, placa):
+            raise ConsultaFacilError("Falha de autenticação na API de consultas", 401)
+
+    user_id = usuario()
+    orc_id, _ = pedir(user_id)
+    assert executar(orc_id, monkeypatch, ApiSemIdentificacao())["status"] == "aguardando_renavam"
+
+    user = get_user_by_id(user_id)
+    monkeypatch.setattr(rotas, "get_current_user", lambda request: user)
+    pedido = Request({"type": "http", "method": "GET", "path": f"/orcamento/{orc_id}", "headers": [], "query_string": b""})
+    tela = rotas.orcamento_detalhe(pedido, orc_id).body.decode()
+
+    assert "Informe o Renavam" in tela
+    assert "Falha de autenticação na API de consultas" in tela

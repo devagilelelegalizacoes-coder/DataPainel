@@ -20,6 +20,8 @@ from typing import Any, Optional
 from app.credits import debitar_em
 from app.database import db_session
 from app.orcamento_regras import entregou_resultado, executar
+from apibrasil.apiplacas import ApiPlacasService
+from apibrasil.base_nacional_v2 import APIBrasilError
 from apibrasil.consulta_facil import ConsultaFacilClient
 
 logger = logging.getLogger(__name__)
@@ -274,6 +276,22 @@ def _finalizar_erro(orc_id: int, mensagem: str) -> None:
         )
 
 
+def buscar_renavam_apiplacas(placa: str) -> tuple[Optional[str], Optional[str]]:
+    """Renavam pela API Placas (consulta paga só do Renavam). Devolve (renavam, motivo da falha)."""
+    try:
+        resposta = ApiPlacasService.from_env().consultar_placa("apiplacas-renavam", placa)
+    except (APIBrasilError, RuntimeError) as exc:
+        logger.warning("Renavam não obtido na API Placas: %s", exc)
+        return None, getattr(exc, "message", str(exc))
+    bloco = resposta["data"]["renavam"]
+    if isinstance(bloco, dict):
+        dados = bloco.get("dados") if isinstance(bloco.get("dados"), dict) else bloco
+        bloco = dados.get("renavam")
+    if not bloco:
+        return None, "a resposta não trouxe o Renavam"
+    return str(bloco), None
+
+
 def _rodar(orc_id: int) -> None:
     orc = buscar(orc_id)
     if not orc:
@@ -288,6 +306,7 @@ def _rodar(orc_id: int) -> None:
             api,
             CacheIdentificacao(),
             lambda etapas, dados: _progresso(orc_id, etapas, dados),
+            buscar_renavam=buscar_renavam_apiplacas,
         )
         if out["aguardando_renavam"]:
             _finalizar(orc_id, "aguardando_renavam", out["etapas"], out["dados"],
