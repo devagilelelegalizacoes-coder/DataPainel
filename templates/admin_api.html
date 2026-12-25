@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}API - {{ get_config().nome_sistema }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>API para despachantes</h1>
+  <p class="muted">Gere uma chave para o despachante consultar pelo sistema dele. As consultas descontam os créditos dele, pelos mesmos preços do site. Envie ao programador dele o <a href="/api/documentacao">manual da API</a>: {{ endereco }}/api/documentacao</p>
+</div>
+
+{% if erro %}<p class="alert alert-error">{{ erro }}</p>{% endif %}
+
+{% if chave_nova %}
+<div class="detalhe-card admin-form-card">
+  <h3>Chave criada. Copie agora</h3>
+  <p class="alert alert-info">Ela não será mostrada de novo. Envie só ao próprio despachante, porque quem tiver a chave gasta os créditos dele.</p>
+  <input type="text" readonly style="width:100%;" value="{{ chave_nova }}" onclick="this.select()" aria-label="Chave de API">
+</div>
+{% endif %}
+
+<div class="detalhe-card admin-form-card">
+  <h3>Nova chave</h3>
+  <form method="post" action="/admin/api/chaves" class="admin-form">
+    <div class="admin-form-row">
+      <div>
+        <label>Despachante</label>
+        <select name="user_id" required>
+          <option value="">Escolha...</option>
+          {% for c in clientes %}<option value="{{ c.id }}">{{ c.name }} ({{ c.email }})</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label>Para que é a chave (opcional)</label>
+        <input type="text" name="nome" maxlength="80" placeholder="Ex: sistema do escritório">
+      </div>
+    </div>
+    <div class="admin-form-actions">
+      <button type="submit" class="btn-primary btn-sm">Gerar chave</button>
+    </div>
+  </form>
+</div>
+
+<h2 class="section-title">Chaves geradas</h2>
+{% if chaves %}
+<div class="cards-grid">
+  {% for k in chaves %}
+  <div class="consulta-card {% if k.revogada_em %}consulta-card-disabled{% endif %}">
+    <h3>{{ k.cliente_nome }}</h3>
+    <p class="consulta-card-desc quebra-linha">{{ k.nome or "Sem descrição" }} · {{ k.prefixo }}…</p>
+    <p class="muted">{{ k.consultas }} consulta(s) · {{ k.creditos_usados }} créditos usados · saldo {{ k.cliente_creditos }}</p>
+    <p class="muted">Criada em {{ k.created_at.strftime("%d/%m/%Y") }} · {{ "último uso " ~ k.ultimo_uso_em.strftime("%d/%m/%Y %H:%M") ~ " UTC" if k.ultimo_uso_em else "nunca usada" }}</p>
+    <div class="consulta-card-footer">
+      <span class="chip {% if k.revogada_em %}chip-muted{% else %}chip-ativo{% endif %}">{{ "Revogada" if k.revogada_em else "Ativa" }}</span>
+    </div>
+    {% if not k.revogada_em %}
+    <div class="admin-card-actions">
+      <form method="post" action="/admin/api/chaves/{{ k.id }}/revogar" class="admin-inline-form" onsubmit="return confirm('Revogar esta chave? O sistema do despachante para de consultar na hora.')">
+        <button type="submit" class="btn-link">Revogar</button>
+      </form>
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<p class="muted">Nenhuma chave gerada ainda.</p>
+{% endif %}
+{% endblock %}

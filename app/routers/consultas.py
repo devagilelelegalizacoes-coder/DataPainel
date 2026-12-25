@@ -193,34 +193,151 @@ def _salvar_documentos_consulta(consulta_id: int, documentos: list[tuple[str, st
         )
 
 
-def _pedir_uniao21(user, tipo, valor: str, renavam: str, custo: int) -> tuple[int | None, str | None]:
-    """Valida a entrada e envia o pedido à União 21. Devolve (id da consulta, erro)."""
+class ConsultaRecusada(Exception):
+    """Consulta que não foi feita ou não deu certo. Nada fica cobrado.
+
+    `motivo`: entrada, saldo, indisponivel ou fornecedor. `consulta_id` vem preenchido quando a
+    falha ficou registrada no histórico.
+    """
+
+    def __init__(self, mensagem: str, motivo: str, consulta_id: int | None = None):
+        super().__init__(mensagem)
+        self.mensagem = mensagem
+        self.motivo = motivo
+        self.consulta_id = consulta_id
+
+
+def _pedir_uniao21(user, tipo, valor: str, renavam: str, custo: int) -> int:
+    """Valida a entrada, envia o pedido à União 21 e devolve o id da consulta."""
     servico = SERVICOS_UNIAO21[tipo.id]
     if servico.parametro == "chassi":
         valor = normalizar_chassi(valor)
         if not valor:
-            return None, "Chassi inválido: precisa ter 17 caracteres. Nenhum crédito foi cobrado."
+            raise ConsultaRecusada("Chassi inválido: precisa ter 17 caracteres. Nenhum crédito foi cobrado.", "entrada")
     else:
         valor = normalizar_placa(valor)
         if not placa_valida(valor):
-            return None, "Placa inválida. Nenhum crédito foi cobrado."
+            raise ConsultaRecusada("Placa inválida. Nenhum crédito foi cobrado.", "entrada")
     renavam_n = None
     if servico.pede_renavam:
         if not any(c.isdigit() for c in renavam):
-            return None, "Informe o Renavam. Nenhum crédito foi cobrado."
+            raise ConsultaRecusada("Informe o Renavam. Nenhum crédito foi cobrado.", "entrada")
         renavam_n = normalizar_renavam(renavam)
     try:
         consulta_id = solicitar_uniao21(user["id"], tipo.id, valor, renavam_n, custo)
     except SaldoInsuficienteError as exc:
-        return None, str(exc)
+        raise ConsultaRecusada(str(exc), "saldo") from exc
     except (APIBrasilError, RuntimeError) as exc:
         logger.warning("União 21 indisponível: %s", exc)
-        return None, "Este serviço está temporariamente indisponível. Nenhum crédito foi cobrado."
+        raise ConsultaRecusada(
+            "Este serviço está temporariamente indisponível. Nenhum crédito foi cobrado.", "indisponivel"
+        ) from exc
     try:
         atualizar_saldo_da_api()
     except Exception:
         logger.warning("Saldo da União 21 não atualizado", exc_info=True)
-    return consulta_id, None
+    return consulta_id
+
+
+def executar_consulta(user: dict, tipo, valor: str, renavam: str = "", arquivos: list | None = None) -> int:
+    """Debita, consulta o fornecedor e registra o resultado (ou estorna), tudo na mesma thread.
+
+    Usado pelo site e pela API: as regras de cobrança ficam só aqui. Devolve o id da consulta ou
+    levanta ConsultaRecusada. Quem chama confere antes se o usuário pode ver este tipo.
+    """
+    valor = valor.strip().upper()
+    custo = resolver_custo(user, tipo)
+    pelo_painel = not tipo.manual and tipo.id not in fornecedores.TIPOS_NATIVOS
+
+    if not tipo.disponivel:
+        raise ConsultaRecusada(f"A consulta '{tipo.nome}' ainda não está disponível.", "indisponivel")
+    if pelo_painel and fornecedores.pendencia(tipo):
+        raise ConsultaRecusada(
+            "Esta consulta está temporariamente indisponível. Nenhum crédito foi cobrado.", "indisponivel"
+        )
+    try:
+        if pelo_painel:
+            valor = fornecedores.normalizar_valor(tipo, valor)
+        documentos = _ler_documentos_exigidos(tipo, arquivos or [None] * MAX_DOCUMENTOS_EXIGIDOS)
+    except DocumentoInvalidoError as exc:
+        raise ConsultaRecusada(str(exc), "entrada") from exc
+    except fornecedores.ConfiguracaoInvalida as exc:
+        raise ConsultaRecusada(f"{exc} Nenhum crédito foi cobrado.", "entrada") from exc
+
+    if _sem_saldo_fornecedor(tipo):
+        # Checado antes de cobrar: o cliente não paga por uma consulta que a APIBrasil não vai executar.
+        raise ConsultaRecusada(
+            "Esta consulta está temporariamente indisponível. Nenhum crédito foi cobrado. Tente novamente mais tarde.",
+            "indisponivel",
+        )
+    if tipo.id in SERVICOS_UNIAO21:
+        return _pedir_uniao21(user, tipo, valor, renavam, custo)
+
+    try:
+        debitar_creditos(user["id"], custo)
+    except SaldoInsuficienteError as exc:
+        raise ConsultaRecusada(str(exc), "saldo") from exc
+
+    if tipo.manual:
+        # Se gravar o pedido ou os documentos falhar depois do débito, o crédito é devolvido.
+        consulta_id = None
+        try:
+            consulta_id = registrar_consulta(
+                user_id=user["id"],
+                tipo=tipo.id,
+                placa=valor,
+                custo_creditos=custo,
+                status="pendente",
+                resultado_resumo="Aguardando atendimento de um operador",
+            )
+            _salvar_documentos_consulta(consulta_id, documentos)
+        except Exception as exc:
+            logger.exception("Falha ao registrar consulta manual %s", tipo.id)
+            estornar_creditos(user["id"], custo)
+            if consulta_id is not None:
+                marcar_consulta_manual_erro(consulta_id, "Falha ao registrar o pedido")
+            raise ConsultaRecusada(
+                "Não foi possível registrar o pedido. Créditos estornados.", "indisponivel"
+            ) from exc
+        return consulta_id
+
+    # Tudo que pode falhar antes de a consulta estar pronta fica dentro deste try.
+    # Qualquer exceção devolve o crédito; antes só APIBrasilError fazia isso.
+    try:
+        resultado = _executar_consulta(tipo.id, valor)
+        resumo = _resumo_veiculo(resultado)
+        resultado_json = json.dumps(resultado, ensure_ascii=False)
+    except Exception as exc:
+        if isinstance(exc, APIBrasilError):
+            mensagem = exc.message
+        else:
+            logger.exception("Falha inesperada na consulta %s", tipo.id)
+            mensagem = "falha inesperada ao consultar. Tente novamente em instantes"
+        estornar_creditos(user["id"], custo)
+        consulta_id = registrar_consulta(
+            user_id=user["id"],
+            tipo=tipo.id,
+            placa=valor,
+            custo_creditos=0,
+            status="erro",
+            erro_mensagem=mensagem,
+        )
+        raise ConsultaRecusada(
+            f"Erro na consulta: {mensagem} (créditos estornados)", "fornecedor", consulta_id
+        ) from exc
+
+    consulta_id = registrar_consulta(
+        user_id=user["id"],
+        tipo=tipo.id,
+        placa=valor,
+        custo_creditos=custo,
+        status="sucesso",
+        resultado_resumo=resumo,
+        resultado_json=resultado_json,
+        custo_apibrasil_centavos=tipo.custo_apibrasil_centavos,
+    )
+    _salvar_documentos_consulta(consulta_id, documentos)
+    return consulta_id
 
 
 @router.post("/consultas/{tipo_id}", response_class=HTMLResponse)
@@ -242,7 +359,6 @@ async def consultas_submit(
 
 
 def _processar_consulta(request: Request, tipo_id: str, placa: str, arquivos: list, renavam: str = ""):
-    """Debita, consulta o fornecedor e registra o resultado (ou estorna), tudo na mesma thread."""
     user = get_current_user(request)
     if not user:
         return RedirectResponse(url="/login", status_code=303)
@@ -254,104 +370,15 @@ def _processar_consulta(request: Request, tipo_id: str, placa: str, arquivos: li
     tipo = get_consulta_type(tipo_id)
     if tipo is None:
         raise HTTPException(status_code=404, detail="Tipo de consulta não encontrado")
-
-    placa = placa.strip().upper()
-    custo = resolver_custo(user, tipo)
-    resultado = None
-    erro = None
-    documentos = []
-
-    pelo_painel = not tipo.manual and tipo.id not in fornecedores.TIPOS_NATIVOS
-
-    if not tipo.disponivel:
-        erro = f"A consulta '{tipo.nome}' ainda não está disponível."
-    elif not tipo.visivel_para(user["tipo_profissional"]):
+    if tipo.disponivel and not tipo.visivel_para(user["tipo_profissional"]):
         raise HTTPException(status_code=403, detail="Esta consulta não está disponível para o seu segmento")
-    elif pelo_painel and fornecedores.pendencia(tipo):
-        erro = "Esta consulta está temporariamente indisponível. Nenhum crédito foi cobrado."
+
+    try:
+        consulta_id = executar_consulta(user, tipo, placa, renavam, arquivos)
+    except ConsultaRecusada as exc:
+        erro = exc.mensagem
     else:
-        try:
-            if pelo_painel:
-                placa = fornecedores.normalizar_valor(tipo, placa)
-            documentos = _ler_documentos_exigidos(tipo, arquivos)
-        except DocumentoInvalidoError as exc:
-            erro = str(exc)
-        except fornecedores.ConfiguracaoInvalida as exc:
-            erro = f"{exc} Nenhum crédito foi cobrado."
-
-    if erro is not None:
-        pass
-    elif _sem_saldo_fornecedor(tipo):
-        # Checado antes de cobrar: o cliente não paga por uma consulta que a APIBrasil não vai executar.
-        erro = "Esta consulta está temporariamente indisponível. Nenhum crédito foi cobrado. Tente novamente mais tarde."
-    elif tipo.id in SERVICOS_UNIAO21:
-        consulta_id, erro = _pedir_uniao21(user, tipo, placa, renavam, custo)
-        if consulta_id is not None:
-            return RedirectResponse(url=f"/consultas/historico/{consulta_id}", status_code=303)
-    else:
-        try:
-            debitar_creditos(user["id"], custo)
-        except SaldoInsuficienteError as exc:
-            erro = str(exc)
-
-        if erro is None and tipo.manual:
-            # Se gravar o pedido ou os documentos falhar depois do débito, o crédito é devolvido.
-            consulta_id = None
-            try:
-                consulta_id = registrar_consulta(
-                    user_id=user["id"],
-                    tipo=tipo.id,
-                    placa=placa,
-                    custo_creditos=custo,
-                    status="pendente",
-                    resultado_resumo="Aguardando atendimento de um operador",
-                )
-                _salvar_documentos_consulta(consulta_id, documentos)
-            except Exception:
-                logger.exception("Falha ao registrar consulta manual %s", tipo.id)
-                estornar_creditos(user["id"], custo)
-                if consulta_id is not None:
-                    marcar_consulta_manual_erro(consulta_id, "Falha ao registrar o pedido")
-                erro = "Não foi possível registrar o pedido. Créditos estornados."
-            else:
-                return RedirectResponse(url=f"/consultas/historico/{consulta_id}", status_code=303)
-
-        if erro is None:
-            # Tudo que pode falhar antes de a consulta estar pronta fica dentro deste try.
-            # Qualquer exceção devolve o crédito; antes só APIBrasilError fazia isso.
-            try:
-                resultado = _executar_consulta(tipo.id, placa)
-                resumo = _resumo_veiculo(resultado)
-                resultado_json = json.dumps(resultado, ensure_ascii=False)
-            except Exception as exc:
-                if isinstance(exc, APIBrasilError):
-                    mensagem = exc.message
-                else:
-                    logger.exception("Falha inesperada na consulta %s", tipo.id)
-                    mensagem = "falha inesperada ao consultar. Tente novamente em instantes"
-                estornar_creditos(user["id"], custo)
-                registrar_consulta(
-                    user_id=user["id"],
-                    tipo=tipo.id,
-                    placa=placa,
-                    custo_creditos=0,
-                    status="erro",
-                    erro_mensagem=mensagem,
-                )
-                erro = f"Erro na consulta: {mensagem} (créditos estornados)"
-            else:
-                consulta_id = registrar_consulta(
-                    user_id=user["id"],
-                    tipo=tipo.id,
-                    placa=placa,
-                    custo_creditos=custo,
-                    status="sucesso",
-                    resultado_resumo=resumo,
-                    resultado_json=resultado_json,
-                    custo_apibrasil_centavos=tipo.custo_apibrasil_centavos,
-                )
-                _salvar_documentos_consulta(consulta_id, documentos)
-                return RedirectResponse(url=f"/consultas/historico/{consulta_id}", status_code=303)
+        return RedirectResponse(url=f"/consultas/historico/{consulta_id}", status_code=303)
 
     user = get_user_by_id(user["id"])
     consultas = listar_consultas(user["id"], limit=20)
