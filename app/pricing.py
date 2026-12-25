@@ -46,7 +46,7 @@ def listar_precos_segmento() -> list[dict]:
             """
             SELECT ps.tipo_profissional, ps.tipo_consulta_id, ps.custo_creditos, t.nome AS tipo_nome
             FROM precos_segmento ps
-            JOIN tipos_consulta t ON t.id = ps.tipo_consulta_id
+            JOIN tipos_consulta t ON t.id = ps.tipo_consulta_id AND t.arquivado = 0
             ORDER BY ps.tipo_profissional ASC, t.nome ASC
             """
         ).fetchall()
@@ -81,7 +81,7 @@ def listar_precos_clientes() -> list[dict]:
             SELECT pc.user_id, pc.tipo_consulta_id, pc.custo_creditos, u.name AS cliente_nome, t.nome AS tipo_nome
             FROM precos_clientes pc
             JOIN users u ON u.id = pc.user_id
-            JOIN tipos_consulta t ON t.id = pc.tipo_consulta_id
+            JOIN tipos_consulta t ON t.id = pc.tipo_consulta_id AND t.arquivado = 0
             ORDER BY u.name ASC, t.nome ASC
             """
         ).fetchall()

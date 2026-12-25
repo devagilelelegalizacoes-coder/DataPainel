@@ -8,6 +8,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
+from app import fornecedores
 from app.auth import get_current_user, get_user_by_id
 from app.consulta_formatter import montar_view
 from app.consulta_types import MAX_DOCUMENTOS_EXIGIDOS, get_consulta_type, listar_consulta_types
@@ -70,12 +71,20 @@ def _sem_saldo_fornecedor(tipo) -> bool:
         return False
     if tipo.id in SERVICOS_UNIAO21:
         return sem_saldo_uniao21(tipo.custo_apibrasil_centavos)
+    if tipo.id not in fornecedores.TIPOS_NATIVOS:
+        return fornecedores.sem_saldo_fornecedor(tipo)
     if tipo.id in ROTAS:
         return saldo_insuficiente_apiplacas(tipo.custo_apibrasil_centavos)
     return sem_saldo_para(tipo.custo_apibrasil_centavos)
 
 
 def _executar_consulta(tipo_id: str, valor: str) -> dict:
+    if tipo_id not in fornecedores.TIPOS_NATIVOS:
+        tipo = get_consulta_type(tipo_id)
+        if tipo is None:
+            raise APIBrasilError("Tipo de consulta ainda não implementado", status_code=501)
+        return fornecedores.consultar(tipo, valor)
+
     config = APIBrasilConfig.from_env()
 
     if tipo_id == "base-nacional-v2":
@@ -252,15 +261,23 @@ def _processar_consulta(request: Request, tipo_id: str, placa: str, arquivos: li
     erro = None
     documentos = []
 
+    pelo_painel = not tipo.manual and tipo.id not in fornecedores.TIPOS_NATIVOS
+
     if not tipo.disponivel:
         erro = f"A consulta '{tipo.nome}' ainda não está disponível."
     elif not tipo.visivel_para(user["tipo_profissional"]):
         raise HTTPException(status_code=403, detail="Esta consulta não está disponível para o seu segmento")
+    elif pelo_painel and fornecedores.pendencia(tipo):
+        erro = "Esta consulta está temporariamente indisponível. Nenhum crédito foi cobrado."
     else:
         try:
+            if pelo_painel:
+                placa = fornecedores.normalizar_valor(tipo, placa)
             documentos = _ler_documentos_exigidos(tipo, arquivos)
         except DocumentoInvalidoError as exc:
             erro = str(exc)
+        except fornecedores.ConfiguracaoInvalida as exc:
+            erro = f"{exc} Nenhum crédito foi cobrado."
 
     if erro is not None:
         pass
