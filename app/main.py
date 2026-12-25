@@ -8,7 +8,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app.database import close_pool, init_db
 from app.orcamento import marcar_interrompidos
-from app.routers import admin, auth, chat, consultas, creditos, dashboard, operador, orcamento
+from app.routers import admin, api, auth, chat, consultas, creditos, dashboard, operador, orcamento
 
 load_dotenv()
 
@@ -29,6 +29,7 @@ app.include_router(creditos.router)
 app.include_router(operador.router)
 app.include_router(chat.router)
 app.include_router(orcamento.router)
+app.include_router(api.router)
 
 
 @app.on_event("startup")

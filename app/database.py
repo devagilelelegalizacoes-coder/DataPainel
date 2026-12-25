@@ -65,6 +65,28 @@ CREATE TABLE IF NOT EXISTS fornecedores (
     created_at TIMESTAMP(0) NOT NULL DEFAULT (timezone('utc', now()))
 );
 
+CREATE TABLE IF NOT EXISTS api_chaves (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users (id),
+    nome TEXT NOT NULL DEFAULT '',
+    prefixo TEXT NOT NULL,
+    chave_hash TEXT NOT NULL UNIQUE,
+    criada_por INTEGER NOT NULL REFERENCES users (id),
+    ultimo_uso_em TIMESTAMP(0),
+    revogada_em TIMESTAMP(0),
+    created_at TIMESTAMP(0) NOT NULL DEFAULT (timezone('utc', now()))
+);
+
+CREATE TABLE IF NOT EXISTS api_pedidos (
+    user_id INTEGER NOT NULL REFERENCES users (id),
+    referencia TEXT NOT NULL,
+    tipo TEXT NOT NULL,
+    valor TEXT NOT NULL,
+    consulta_id INTEGER,
+    created_at TIMESTAMP(0) NOT NULL DEFAULT (timezone('utc', now())),
+    PRIMARY KEY (user_id, referencia)
+);
+
 CREATE TABLE IF NOT EXISTS precos_segmento (
     tipo_profissional TEXT NOT NULL,
     tipo_consulta_id TEXT NOT NULL,
@@ -619,6 +641,7 @@ def init_db() -> None:
         _ensure_column(conn, "consultas", "anexo_tamanho_original", "anexo_tamanho_original INTEGER")
         _ensure_column(conn, "consultas", "custo_apibrasil_centavos", "custo_apibrasil_centavos INTEGER")
         _ensure_column(conn, "consultas", "fornecedor_id", "fornecedor_id TEXT")
+        _ensure_column(conn, "consultas", "api_chave_id", "api_chave_id INTEGER REFERENCES api_chaves (id)")
         _ensure_column(conn, "users", "is_admin", "is_admin INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "users", "is_operador", "is_operador INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "users", "status", "status TEXT NOT NULL DEFAULT 'aprovado'")
