@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Assinar documento - {{ get_config().nome_sistema }}{% endblock %}
+{% block content %}
+<div class="auth-card assinar-card">
+{% if not pedido %}
+  <h1>Link indisponível</h1>
+  <p>Este link venceu ou foi cancelado. Peça um novo link a quem enviou.</p>
+{% elif not eu %}
+  <h1>Assinar documento</h1>
+  <p>Para abrir, digite o seu CPF.</p>
+  {% if erro %}<p class="alert alert-error">{{ erro }}</p>{% endif %}
+  <form method="post" action="/assinar/{{ token }}/entrar">
+    <label>CPF <input type="text" name="cpf" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" required></label>
+    <button type="submit" class="btn-primary">Continuar</button>
+  </form>
+  <p class="muted">Nunca pedimos a sua senha do gov.br.</p>
+{% else %}
+  <h1>{{ pedido.titulo }}</h1>
+  <p>Olá, {{ eu.nome }}.</p>
+  {% if erro %}<p class="alert alert-error">{{ erro }}</p>{% endif %}
+
+  {% if pedido.status == "concluido" %}
+    <p class="alert alert-success">✅ Documento assinado por todos. Não precisa fazer mais nada.</p>
+    <a href="/assinar/{{ token }}/documento?baixar=1" class="btn-secondary">Baixar minha cópia</a>
+  {% elif eu.status == "em_analise" %}
+    <p class="alert alert-info">Recebemos o seu arquivo. Ele está em conferência. Se houver problema, avisaremos.</p>
+  {% elif eu.status == "assinado" %}
+    <p class="alert alert-success">✅ Recebemos a sua assinatura. Falta a outra pessoa assinar.</p>
+  {% elif not minha_vez %}
+    <p class="alert alert-info">Ainda não é a sua vez. Primeiro precisa assinar a outra pessoa. Volte a este mesmo link depois.</p>
+  {% else %}
+    <h2>1. Leia o documento</h2>
+    <a href="/assinar/{{ token }}/documento" target="_blank" class="btn-secondary">Abrir documento</a>
+
+    {% if not eu.aceito_em %}
+    <form method="post" action="/assinar/{{ token }}/aceite">
+      <label class="checkbox-line">
+        <input type="checkbox" name="concordo" value="1" required>
+        <span>Li o documento e concordo em assiná-lo.</span>
+      </label>
+      <button type="submit" class="btn-primary">Li e concordo</button>
+    </form>
+    {% else %}
+    <h2>2. Baixe o documento</h2>
+    <a href="/assinar/{{ token }}/documento?baixar=1" class="btn-secondary">Baixar documento</a>
+
+    <h2>3. Assine no gov.br</h2>
+    <ol>
+      <li>Toque em "Assinar no gov.br" e entre com a sua conta.</li>
+      <li>Escolha o arquivo que você acabou de baixar.</li>
+      <li>Toque no lugar onde a assinatura deve aparecer e confirme com o código do aplicativo gov.br.</li>
+      <li>Baixe o arquivo assinado.</li>
+    </ol>
+    <p class="muted">A conta gov.br precisa ser nível prata ou ouro.</p>
+    <a href="{{ assinador }}" target="_blank" rel="noopener noreferrer" class="btn-primary">Assinar no gov.br</a>
+
+    <h2>4. Volte aqui e envie o arquivo assinado</h2>
+    <form method="post" action="/assinar/{{ token }}/enviar" enctype="multipart/form-data">
+      <label>PDF assinado <input type="file" name="documento" accept="application/pdf,.pdf" required></label>
+      <button type="submit" class="btn-primary">Enviar</button>
+    </form>
+    <p class="muted">Envie o PDF como o gov.br gerou. Não imprima, não fotografe e não salve de novo.</p>
+    {% endif %}
+  {% endif %}
+{% endif %}
+
+  <details class="assinar-privacidade">
+    <summary>Como usamos os seus dados</summary>
+    <p>Seu nome, CPF e o documento são usados só para colher e conferir esta assinatura e executar o serviço que
+      você contratou. Ficam guardados criptografados, com registro de acesso (data, hora e endereço IP).
+      Pedidos não concluídos são apagados 30 dias depois de o link vencer. Para consultar, corrigir ou pedir a
+      exclusão dos seus dados, fale com quem lhe enviou este link. Veja a <a href="/privacidade">Política de Privacidade</a>.</p>
+  </details>
+</div>
+{% endblock %}

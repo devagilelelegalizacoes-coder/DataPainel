@@ -202,6 +202,50 @@ CREATE TABLE IF NOT EXISTS orcamentos (
 );
 
 CREATE INDEX IF NOT EXISTS idx_orcamentos_placa_status ON orcamentos (placa, status);
+
+CREATE TABLE IF NOT EXISTS assinatura_pedidos (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    titulo TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    token_cifrado BYTEA NOT NULL,
+    status TEXT NOT NULL DEFAULT 'aberto',
+    expira_em TIMESTAMP(0) NOT NULL,
+    tentativas INTEGER NOT NULL DEFAULT 0,
+    bloqueado_ate TIMESTAMP(0),
+    criado_em TIMESTAMP(0) NOT NULL DEFAULT (timezone('utc', now())),
+    concluido_em TIMESTAMP(0),
+    FOREIGN KEY (user_id) REFERENCES users (id)
+);
+
+CREATE TABLE IF NOT EXISTS assinatura_signatarios (
+    id SERIAL PRIMARY KEY,
+    pedido_id INTEGER NOT NULL REFERENCES assinatura_pedidos (id) ON DELETE CASCADE,
+    ordem INTEGER NOT NULL,
+    nome_cifrado BYTEA NOT NULL,
+    cpf_cifrado BYTEA NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pendente',
+    aceito_em TIMESTAMP(0),
+    assinado_em TIMESTAMP(0),
+    observacao TEXT
+);
+
+CREATE TABLE IF NOT EXISTS assinatura_arquivos (
+    id SERIAL PRIMARY KEY,
+    pedido_id INTEGER NOT NULL REFERENCES assinatura_pedidos (id) ON DELETE CASCADE,
+    signatario_id INTEGER,
+    conteudo BYTEA NOT NULL,
+    criado_em TIMESTAMP(0) NOT NULL DEFAULT (timezone('utc', now()))
+);
+
+CREATE TABLE IF NOT EXISTS assinatura_eventos (
+    id SERIAL PRIMARY KEY,
+    pedido_id INTEGER NOT NULL,
+    evento TEXT NOT NULL,
+    ator TEXT NOT NULL,
+    ip TEXT,
+    criado_em TIMESTAMP(0) NOT NULL DEFAULT (timezone('utc', now()))
+);
 """
 
 SCHEMA_STATEMENTS = [stmt.strip() for stmt in SCHEMA.split(";") if stmt.strip()]

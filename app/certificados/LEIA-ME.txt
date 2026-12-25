@@ -1,0 +1,13 @@
+Coloque aqui os certificados OFICIAIS da cadeia da assinatura gov.br (arquivos .crt, .cer, .pem,
+.der ou .p7b), baixados do repositório oficial do ITI/gov.br.
+
+Sem eles, nenhuma assinatura é marcada como "conferida" sozinha: todas ficam "em análise" para um
+operador conferir em https://validar.iti.gov.br.
+
+Somente certificados raiz (autoassinados) viram âncora de confiança. Os demais servem de intermediários.
+
+Cadeia_GovBr-der.p7b: baixado em 25/12/2026 pelo link publicado em
+https://www.gov.br/governodigital/pt-br/identidade/assinatura-eletronica/saiba-como-importar-os-certificados-do-gov-br-no-adobe-acrobat-reader
+(o arquivo fica em arquivos.ufsc.br).
+SHA-256 do arquivo: dbf22f7c15ace9c37e6b4141271695a17dc445b5a04c003ced94322ad905879f
+SHA-256 da raiz:    16:3B:D0:03:BC:0D:F2:BE:AB:88:17:4B:6D:5B:45:0B:6E:1D:C9:73:A6:4B:2D:C2:A3:32:18:54:4F:49:EF:4E

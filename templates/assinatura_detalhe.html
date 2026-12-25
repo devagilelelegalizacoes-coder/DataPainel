@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}{{ pedido.titulo }} - {{ get_config().nome_sistema }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>{{ pedido.titulo }}</h1>
+  <p class="muted"><a href="/assinaturas">← Voltar para Assinaturas</a></p>
+</div>
+
+{% if pedido.status == "concluido" %}
+<p class="alert alert-success">Todas as assinaturas foram recebidas.</p>
+{% elif pedido.status == "cancelado" %}
+<p class="alert alert-error">Link cancelado.</p>
+{% elif pedido.expirado %}
+<p class="alert alert-error">O link venceu. Renove para o cliente continuar.</p>
+{% endif %}
+
+{% if pedido.status == "aberto" %}
+<div class="detalhe-card">
+  <h3>Link do cliente</h3>
+  <p class="assinatura-link">{{ link }}</p>
+  <p class="muted">Vale até {{ pedido.expira_em.strftime("%d/%m/%Y") }}. O cliente precisa informar o CPF para abrir.</p>
+  <div class="assinatura-acoes">
+    <a href="{{ whatsapp }}" target="_blank" rel="noopener noreferrer" class="btn-secondary">Enviar pelo WhatsApp</a>
+    <button type="button" class="btn-primary" id="copiar-link" data-link="{{ link }}">Copiar link</button>
+  </div>
+</div>
+{% endif %}
+
+<div class="detalhe-card">
+  <h3>Assinaturas, na ordem</h3>
+  {% for s in pedido.signatarios %}
+  <p>
+    <strong>{{ s.ordem }}. {{ s.nome }}</strong> (CPF final {{ s.cpf[-4:] }}):
+    {% if s.status == "assinado" %}✅ assinado
+    {% elif s.status == "em_analise" %}⚠️ recebido, precisa de conferência
+    {% elif s.aceito_em %}concordou, falta enviar o PDF assinado
+    {% else %}aguardando{% endif %}
+  </p>
+  {% if s.status == "em_analise" %}
+  <div class="alert alert-info">
+    <p>Motivo: {{ s.observacao }}.</p>
+    <p>Baixe o arquivo, confira em <a href="https://validar.iti.gov.br" target="_blank" rel="noopener noreferrer">validar.iti.gov.br</a>,
+      compare o conteúdo com o original e só então aprove.</p>
+    <form method="post" action="/assinaturas/{{ pedido.id }}/aprovar" class="admin-inline-form">
+      <input type="hidden" name="signatario_id" value="{{ s.id }}">
+      <button type="submit" class="btn-primary btn-sm">Conferi, aprovar</button>
+    </form>
+    <form method="post" action="/assinaturas/{{ pedido.id }}/recusar" class="admin-inline-form">
+      <input type="hidden" name="signatario_id" value="{{ s.id }}">
+      <button type="submit" class="btn-link">Recusar e pedir de novo</button>
+    </form>
+  </div>
+  {% endif %}
+  {% endfor %}
+  <div class="assinatura-acoes">
+    <a href="/assinaturas/{{ pedido.id }}/arquivo" class="btn-secondary">Baixar PDF atual</a>
+    {% if pedido.status != "concluido" %}
+    <form method="post" action="/assinaturas/{{ pedido.id }}/renovar"><button type="submit" class="btn-link">Renovar por 7 dias</button></form>
+    {% endif %}
+    {% if pedido.status == "aberto" %}
+    <form method="post" action="/assinaturas/{{ pedido.id }}/cancelar"><button type="submit" class="btn-link">Cancelar link</button></form>
+    {% endif %}
+    <form method="post" action="/assinaturas/{{ pedido.id }}/apagar"
+          onsubmit="return confirm('Apagar os arquivos e os dados deste pedido? Não dá para desfazer.');">
+      <button type="submit" class="btn-link">Apagar pedido</button>
+    </form>
+  </div>
+</div>
+
+<div class="detalhe-card">
+  <h3>Registro de acessos</h3>
+  {% for e in eventos %}
+  <p class="muted">{{ e.criado_em.strftime("%d/%m/%Y %H:%M") }} UTC · {{ e.evento }} · {{ e.ator }}{% if e.ip %} · {{ e.ip }}{% endif %}</p>
+  {% endfor %}
+</div>
+
+<script>
+  (function () {
+    var botao = document.getElementById("copiar-link");
+    if (!botao) return;
+    botao.addEventListener("click", function () {
+      navigator.clipboard.writeText(botao.dataset.link).then(function () { botao.textContent = "Copiado!"; });
+    });
+  })();
+</script>
+{% endblock %}

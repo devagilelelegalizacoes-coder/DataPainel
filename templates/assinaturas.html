@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Assinaturas - {{ get_config().nome_sistema }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Assinaturas gov.br</h1>
+  <p class="muted">Envie o PDF, mande o link ao cliente e receba o documento assinado aqui. Sem cobrança de créditos.</p>
+</div>
+
+{% if erro %}<p class="alert alert-error">{{ erro }}</p>{% endif %}
+
+{% if ligado %}
+<div class="detalhe-card">
+  <h3>Novo pedido</h3>
+  <form method="post" action="/assinaturas" enctype="multipart/form-data">
+    <label>Nome do documento
+      <input type="text" name="titulo" maxlength="120" placeholder="Ex.: Autorização para despachante" required>
+    </label>
+    <label>Documento em PDF (até 8 MB)
+      <input type="file" name="documento" accept="application/pdf,.pdf" required>
+    </label>
+    <div class="admin-form-row">
+      <label>Nome de quem assina primeiro <input type="text" name="nome_1" maxlength="120" required></label>
+      <label>CPF <input type="text" name="cpf_1" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" required></label>
+    </div>
+    <div class="admin-form-row">
+      <label>Nome de quem assina depois (opcional) <input type="text" name="nome_2" maxlength="120"></label>
+      <label>CPF <input type="text" name="cpf_2" inputmode="numeric" maxlength="14" placeholder="000.000.000-00"></label>
+    </div>
+    <button type="submit" class="btn-primary">Criar link</button>
+  </form>
+</div>
+
+<h2 class="section-title">Pedidos</h2>
+{% if pedidos %}
+<div class="table-wrap">
+<table class="table tabela-detalhe">
+  <thead><tr><th>Documento</th><th>Quem assina</th><th>Situação</th><th></th></tr></thead>
+  <tbody>
+    {% for p in pedidos %}
+    <tr>
+      <td data-label="Documento">{{ p.titulo }}</td>
+      <td data-label="Quem assina">{{ p.signatarios | map(attribute="nome") | join(", ") }}</td>
+      <td data-label="Situação">
+        {% if p.status == "concluido" %}Concluído{% elif p.status == "cancelado" %}Cancelado
+        {% elif p.expirado %}Link vencido
+        {% elif p.vez.status == "em_analise" %}<strong>Conferir assinatura</strong>
+        {% else %}Aguardando {{ p.vez.nome }}{% endif %}
+      </td>
+      <td><a href="/assinaturas/{{ p.id }}" class="doc-link">Abrir</a></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="muted">Nenhum pedido ainda.</p>
+{% endif %}
+{% endif %}
+{% endblock %}
