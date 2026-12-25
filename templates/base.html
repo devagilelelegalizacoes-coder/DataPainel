@@ -34,6 +34,7 @@
         {% endif %}
         {% if user.is_admin %}
         <a href="/admin/consultas" class="{{ 'nav-active' if path.startswith('/admin/consultas') else '' }}">Admin</a>
+        <a href="/admin/fornecedores" class="{{ 'nav-active' if path.startswith('/admin/fornecedores') else '' }}">Fornecedores</a>
         <a href="/admin/usuarios" class="{{ 'nav-active' if path.startswith('/admin/usuarios') else '' }}">Usuários</a>
         <a href="/admin/operadores" class="{{ 'nav-active' if path.startswith('/admin/operadores') else '' }}">Operadores</a>
         <a href="/admin/precos" class="{{ 'nav-active' if path.startswith('/admin/precos') else '' }}">Preços</a>

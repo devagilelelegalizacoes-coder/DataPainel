@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Fornecedores - {{ get_config().nome_sistema }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Fornecedores</h1>
+  <p class="muted">Cadastre aqui a empresa que responde as consultas novas. Depois escolha o fornecedor em <a href="/admin/consultas">Administrar Consultas</a>.</p>
+</div>
+
+{% if erro %}<p class="alert alert-error">{{ erro }}</p>{% endif %}
+
+<div class="detalhe-card admin-form-card">
+  <h3>{{ "Editar fornecedor" if editar and editar.id else "Novo fornecedor" }}</h3>
+  <form method="post" action="/admin/fornecedores" class="admin-form" autocomplete="off">
+    {% if editar and editar.id %}<input type="hidden" name="fornecedor_id" value="{{ editar.id }}">{% endif %}
+    <div class="admin-form-row">
+      <div>
+        <label>Nome</label>
+        <input type="text" name="nome" required value="{{ editar.nome if editar else '' }}">
+      </div>
+      <div>
+        <label>Endereço da API</label>
+        <input type="url" name="base_url" required placeholder="https://gateway.apibrasil.io/api/v2" value="{{ editar.base_url if editar else '' }}">
+      </div>
+    </div>
+    <div class="admin-form-row">
+      <div>
+        <label>Como a chave é enviada</label>
+        <select name="auth_tipo">
+          <option value="bearer" {% if editar and editar.auth_tipo == "bearer" %}selected{% endif %}>Bearer (o mais comum)</option>
+          <option value="header" {% if editar and editar.auth_tipo == "header" %}selected{% endif %}>Em um cabeçalho</option>
+          <option value="query" {% if editar and editar.auth_tipo == "query" %}selected{% endif %}>No endereço (parâmetro)</option>
+        </select>
+      </div>
+      <div>
+        <label>Nome do cabeçalho ou parâmetro</label>
+        <input type="text" name="auth_nome" placeholder="Só se não for Bearer" value="{{ editar.auth_nome if editar else '' }}">
+      </div>
+      <div>
+        <label>Tempo de espera (segundos)</label>
+        <input type="number" name="timeout_segundos" min="5" max="120" value="{{ editar.timeout_segundos if editar else 60 }}">
+      </div>
+    </div>
+    <label>Chave de acesso (token)</label>
+    <input type="password" name="chave" autocomplete="new-password" {% if not (editar and editar.id) %}required{% endif %}>
+    <p class="field-hint">A chave é guardada protegida e não é mostrada de novo.{% if editar and editar.id %} Deixe em branco para manter a atual.{% endif %}</p>
+    <div class="admin-form-actions">
+      <button type="submit" class="btn-primary btn-sm">{{ "Salvar alterações" if editar and editar.id else "Cadastrar fornecedor" }}</button>
+      {% if editar %}<a href="/admin/fornecedores" class="btn-link">Cancelar</a>{% endif %}
+    </div>
+  </form>
+</div>
+
+<h2 class="section-title">Fornecedores cadastrados</h2>
+{% if fornecedores %}
+<div class="cards-grid">
+  {% for f in fornecedores %}
+  <div class="consulta-card {% if not f.ativo %}consulta-card-disabled{% endif %}">
+    <h3>{{ f.nome }}</h3>
+    <p class="consulta-card-desc quebra-linha">{{ f.base_url }}</p>
+    <div class="consulta-card-footer">
+      <span class="chip chip-muted">{{ f.consultas }} consulta(s)</span>
+      <span class="chip {% if f.ativo %}chip-ativo{% else %}chip-muted{% endif %}">{{ "Ativo" if f.ativo else "Inativo" }}</span>
+    </div>
+    <div class="admin-card-actions">
+      <a href="/admin/fornecedores?editar={{ f.id }}" class="btn-link">Editar</a>
+      <form method="post" action="/admin/fornecedores/{{ f.id }}/toggle" class="admin-inline-form">
+        <button type="submit" class="btn-link">{{ "Desativar" if f.ativo else "Ativar" }}</button>
+      </form>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<p class="muted">Nenhum fornecedor cadastrado ainda.</p>
+{% endif %}
+{% endblock %}
