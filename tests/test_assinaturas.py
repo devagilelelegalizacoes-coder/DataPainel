@@ -26,7 +26,7 @@ from reportlab.pdfgen import canvas
 
 os.environ.setdefault("SESSION_SECRET_KEY", "chave-so-de-teste")
 
-from app.assinatura_verificacao import verificar  # noqa: E402
+from app.assinatura_verificacao import carregar_certificados, verificar  # noqa: E402
 
 CPF_1, CPF_2 = "52998224725", "11144477735"
 
@@ -145,6 +145,13 @@ def test_sem_certificados_instalados_fica_em_analise(pki, monkeypatch):
     original = pdf()
     resultado = verificar(assinar(original, pki[1](CPF_1)), original, CPF_1)
     assert resultado.status == "em_analise" and "não instalados" in resultado.mensagem
+
+
+def test_cadeia_oficial_do_govbr_instalada(monkeypatch):
+    monkeypatch.delenv("ASSINATURA_CERTIFICADOS_DIR")
+    raizes, intermediarios = carregar_certificados()
+    assert [r.sha256.hex()[:16] for r in raizes] == ["163bd003bc0df2be"]
+    assert len(intermediarios) == 2
 
 
 # ------------------------------------------------------------------ fluxo completo
