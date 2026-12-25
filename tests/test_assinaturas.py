@@ -35,7 +35,7 @@ def _chave():
     return rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
 
-def _cert(nome, chave, emissor=None, chave_emissor=None, ca=False):
+def _cert(nome, chave, emissor=None, chave_emissor=None, ca=False, nao_repudio=True):
     hoje = datetime.datetime.now(datetime.timezone.utc)
     sujeito = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, nome)])
     construtor = (
@@ -47,7 +47,7 @@ def _cert(nome, chave, emissor=None, chave_emissor=None, ca=False):
         .add_extension(x509.SubjectKeyIdentifier.from_public_key(chave.public_key()), critical=False)
         .add_extension(
             x509.AuthorityKeyIdentifier.from_issuer_public_key((chave_emissor or chave).public_key()), critical=False)
-        .add_extension(x509.KeyUsage(True, True, False, False, False, ca, ca, False, False), critical=True)
+        .add_extension(x509.KeyUsage(True, nao_repudio, False, False, False, ca, ca, False, False), critical=True)
     )
     return construtor.sign(chave_emissor or chave, hashes.SHA256())
 
@@ -61,10 +61,10 @@ def pki(tmp_path_factory):
     (pasta / "confiaveis" / "raiz.pem").write_bytes(raiz.public_bytes(serialization.Encoding.PEM))
     (pasta / "vazia").mkdir()
 
-    def assinante(cpf, confiavel=True):
+    def assinante(cpf, confiavel=True, nao_repudio=True):
         chave = _chave()
         nome = f"PESSOA TESTE:{cpf}"
-        cert = _cert(nome, chave, raiz, chave_raiz) if confiavel else _cert(nome, chave)
+        cert = _cert(nome, chave, raiz, chave_raiz, nao_repudio=nao_repudio) if confiavel else _cert(nome, chave)
         (pasta / "k.pem").write_bytes(chave.private_bytes(
             serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
         (pasta / "c.pem").write_bytes(cert.public_bytes(serialization.Encoding.PEM))
@@ -100,6 +100,12 @@ def assinar(conteudo: bytes, assinante, campo="Assinatura1", visivel=True) -> by
 def test_assinatura_correta_e_aceita(pki):
     original = pdf()
     assert verificar(assinar(original, pki[1](CPF_1)), original, CPF_1).status == "assinado"
+
+
+def test_certificado_sem_nao_repudio_como_o_do_govbr_e_aceito(pki):
+    original = pdf()
+    assinado = assinar(original, pki[1](CPF_1, nao_repudio=False))
+    assert verificar(assinado, original, CPF_1).status == "assinado"
 
 
 def test_segunda_pessoa_assina_sobre_a_primeira(pki):

@@ -22,6 +22,7 @@ from asn1crypto import cms
 from pyhanko.pdf_utils import generic
 from pyhanko.pdf_utils.reader import PdfFileReader
 from pyhanko.sign.validation import validate_pdf_signature
+from pyhanko.sign.validation.settings import KeyUsageConstraints
 from pyhanko.sign.validation.status import SignatureCoverageLevel
 from pyhanko_certvalidator import ValidationContext
 
@@ -29,6 +30,8 @@ logger = logging.getLogger(__name__)
 
 PASTA_CERTIFICADOS = Path(__file__).parent / "certificados"
 OID_CPF_ICP = "2.16.76.1.3.1"  # dados de pessoa física: nascimento (8) + CPF (11) + ...
+# O certificado do gov.br traz "assinatura digital" mas não "não repúdio", que o pyHanko exige por padrão.
+USO_DA_CHAVE = KeyUsageConstraints(key_usage={"digital_signature", "non_repudiation"})
 
 
 @dataclass
@@ -199,7 +202,9 @@ def _verificar(enviado: bytes, anterior: bytes, cpf: str) -> Resultado:
     novas = assinaturas[ja_existiam:]
     cpfs = set()
     for indice, assinatura in enumerate(assinaturas):
-        status = validate_pdf_signature(assinatura, contexto, skip_diff=True)
+        status = validate_pdf_signature(
+            assinatura, contexto, key_usage_settings=USO_DA_CHAVE, skip_diff=True
+        )
         if not (status.intact and status.valid):
             return _recusar("O arquivo foi alterado depois de assinado. Assine de novo e envie o PDF sem modificar.")
         if indice < ja_existiam:
