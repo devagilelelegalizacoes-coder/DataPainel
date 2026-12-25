@@ -1,0 +1,7 @@
+Coloque aqui os certificados OFICIAIS da cadeia da assinatura gov.br (arquivos .crt, .cer, .pem,
+.der ou .p7b), baixados do repositório oficial do ITI/gov.br.
+
+Sem eles, nenhuma assinatura é marcada como "conferida" sozinha: todas ficam "em análise" para um
+operador conferir em https://validar.iti.gov.br.
+
+Somente certificados raiz (autoassinados) viram âncora de confiança. Os demais servem de intermediários.

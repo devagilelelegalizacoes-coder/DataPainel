@@ -23,6 +23,7 @@
         <a href="/dashboard" class="{{ 'nav-active' if path == '/dashboard' else '' }}">Dashboard</a>
         <a href="/consultas" class="{{ 'nav-active' if path.startswith('/consultas') else '' }}">Consultas</a>
         <a href="/orcamento" class="{{ 'nav-active' if path.startswith('/orcamento') else '' }}">Orçamento</a>
+        <a href="/assinaturas" class="{{ 'nav-active' if path.startswith('/assinaturas') else '' }}">Assinaturas</a>
         <a href="/creditos" class="{{ 'nav-active' if path.startswith('/creditos') else '' }}">Créditos</a>
         {% set nao_lidas = get_chat_nao_lidas(user) %}
         {% if user.is_operador or user.is_admin %}
