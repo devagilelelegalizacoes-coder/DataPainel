@@ -25,11 +25,11 @@
         <input type="number" name="custo_creditos" min="0" required value="{{ editar.custo_creditos if editar else 1 }}">
       </div>
       <div>
-        <label>Custo real na APIBrasil (R$)</label>
+        <label>Custo no fornecedor (R$)</label>
         <input type="number" name="custo_apibrasil_reais" min="0" step="0.01" value="{{ '%.2f'|format(editar.custo_apibrasil_reais) if editar else '0.00' }}">
       </div>
     </div>
-    <p class="field-hint">1 crédito = R$ 1,00. O custo real é o que essa consulta custa na APIBrasil — usado só para calcular o lucro em /admin/financeiro, não afeta o que o cliente paga.</p>
+    <p class="field-hint">1 crédito = R$ 1,00. O custo é o que essa consulta custa no fornecedor, usado só para calcular o lucro em /admin/financeiro, não afeta o que o cliente paga.</p>
 
     <label>Descrição</label>
     <input type="text" name="descricao" value="{{ editar.descricao if editar else '' }}">
@@ -50,8 +50,45 @@
 
     <label class="admin-checkbox">
       <input type="checkbox" name="manual" value="true" {% if editar and editar.manual %}checked{% endif %}>
-      Atendimento manual (não usa a API — vai para a fila do operador)
+      Atendimento manual (não usa a API, vai para a fila do operador)
     </label>
+
+    {% if not editar or editar.id not in nativos %}
+    <h3 class="form-secao">Consulta automática por fornecedor</h3>
+    <p class="field-hint">Preencha quando a consulta não for manual. {% if not fornecedores %}Primeiro <a href="/admin/fornecedores">cadastre o fornecedor</a>.{% else %}O fornecedor é cadastrado em <a href="/admin/fornecedores">Fornecedores</a>.{% endif %}</p>
+    <div class="admin-form-row">
+      <div>
+        <label>Fornecedor</label>
+        <select name="fornecedor_id">
+          <option value="">Nenhum</option>
+          {% for fornecedor in fornecedores %}
+          <option value="{{ fornecedor.id }}" {% if editar and editar.fornecedor_id == fornecedor.id %}selected{% endif %}>{{ fornecedor.nome }}{% if not fornecedor.ativo %} (desativado){% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label>Método</label>
+        <select name="api_metodo">
+          <option value="POST" {% if editar and editar.api_metodo == "POST" %}selected{% endif %}>POST</option>
+          <option value="GET" {% if editar and editar.api_metodo == "GET" %}selected{% endif %}>GET</option>
+        </select>
+      </div>
+      <div>
+        <label>Caminho da API</label>
+        <input type="text" name="api_caminho" placeholder="/consulta/veiculos/credits" value="{{ editar.api_caminho if editar else '' }}">
+      </div>
+      <div>
+        <label>Código da API</label>
+        <input type="text" name="api_codigo" placeholder="base-nacional-v2" value="{{ editar.api_codigo if editar else '' }}">
+      </div>
+    </div>
+    <p class="field-hint">No padrão da APIBrasil: POST, o caminho e o código. O código vai como "tipo", junto com a placa. No padrão da API Placas: GET, com {placa} no caminho, como /basico/{placa}. O código fica em branco.</p>
+    <details>
+      <summary>Avançado: corpo personalizado (só POST)</summary>
+      <label>Corpo em JSON, com {placa} onde a placa deve entrar</label>
+      <textarea name="api_corpo" rows="4" placeholder='{"tipo": "codigo", "placa": "{placa}"}'>{{ editar.api_corpo if editar else '' }}</textarea>
+    </details>
+    {% endif %}
 
     <label>Documentos exigidos do cliente (separados por vírgula, máximo 5 — ex: RG, CPF, Comprovante de residência)</label>
     <input type="text" name="documentos_exigidos" placeholder="RG, CPF, Comprovante de residência" value="{{ editar.documentos_exigidos if editar else '' }}">
@@ -88,20 +125,34 @@
       {% if tipo.manual %}<span class="chip chip-muted">Manual</span>{% endif %}
       {% if tipo.lista_documentos_exigidos %}<span class="chip chip-muted">📎 {{ tipo.lista_documentos_exigidos|length }} documento(s)</span>{% endif %}
       {% if tipo.lista_segmentos_visiveis %}<span class="chip chip-muted">👁 {{ tipo.lista_segmentos_visiveis|join(', ')|replace('despachante', 'Despachante')|replace('agencia', 'Agência') }}</span>{% endif %}
+      {% if pendencias.get(tipo.id) %}<span class="chip chip-pendente" title="{{ pendencias[tipo.id] }}">Falta configurar</span>{% endif %}
       <span class="chip {% if tipo.disponivel %}chip-ativo{% else %}chip-muted{% endif %}">
         {{ "Ativo" if tipo.disponivel else "Inativo" }}
       </span>
     </div>
     <div class="admin-card-actions">
       <a href="/admin/consultas/{{ tipo.id }}/editar" class="btn-link">Editar</a>
+      {% if not tipo.manual and tipo.id not in nativos %}<a href="/admin/consultas/{{ tipo.id }}/testar" class="btn-link">Testar</a>{% endif %}
       <form method="post" action="/admin/consultas/{{ tipo.id }}/toggle" class="admin-inline-form">
         <button type="submit" class="btn-link">{{ "Desativar" if tipo.disponivel else "Ativar" }}</button>
       </form>
-      <form method="post" action="/admin/consultas/{{ tipo.id }}/excluir" class="admin-inline-form" onsubmit="return confirm('Excluir esta consulta permanentemente?');">
+      <form method="post" action="/admin/consultas/{{ tipo.id }}/excluir" class="admin-inline-form" onsubmit="return confirm('Excluir esta consulta? Ela sai do site e o histórico continua. Dá para restaurar depois.');">
         <button type="submit" class="btn-link btn-link-danger">Excluir</button>
       </form>
     </div>
   </div>
   {% endfor %}
 </div>
+
+{% if arquivadas %}
+<h2 class="section-title">Consultas excluídas</h2>
+<div class="detalhe-card">
+  {% for tipo in arquivadas %}
+  <form method="post" action="/admin/consultas/{{ tipo.id }}/restaurar" class="linha-restaurar">
+    <span>{{ tipo.icone }} {{ tipo.nome }}</span>
+    <button type="submit" class="btn-link">Restaurar</button>
+  </form>
+  {% endfor %}
+</div>
+{% endif %}
 {% endblock %}

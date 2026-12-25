@@ -267,6 +267,11 @@ def _sem_dados_ocultos(obj):
     return obj
 
 
+def dados_visiveis(resultado):
+    """O resultado sem dados da conta do fornecedor e com CPF/CNPJ mascarado."""
+    return _sem_dados_ocultos(resultado)
+
+
 def json_tecnico(resultado) -> str:
     """JSON original para suporte, sem dados da conta e identificadores."""
     if resultado is None:

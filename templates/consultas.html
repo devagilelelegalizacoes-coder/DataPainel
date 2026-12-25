@@ -99,7 +99,7 @@
     document.getElementById("modal-label").textContent = label;
     document.getElementById("modal-input").placeholder = placeholder;
     document.getElementById("modal-form").action = "/consultas/" + tipoId;
-    document.getElementById("modal-input").maxLength = label === "Chassi" ? 17 : 8;
+    document.getElementById("modal-input").maxLength = label === "Chassi" ? 17 : (label.trim().toLowerCase() === "placa" ? 8 : 40);
     const pedeRenavam = tipoId === "uniao21-atpv";
     const renavam = document.getElementById("modal-renavam-input");
     document.getElementById("modal-renavam").hidden = !pedeRenavam;

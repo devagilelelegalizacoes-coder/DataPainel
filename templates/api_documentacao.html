@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Manual da API - {{ get_config().nome_sistema }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Manual da API</h1>
+  <p class="muted">Para o programador do despachante credenciado. A chave é fornecida pelo administrador.</p>
+</div>
+
+<div class="detalhe-card dados-tecnicos">
+  <h3>Autenticação</h3>
+  <p>Envie a chave em todas as chamadas, sempre pelo servidor, nunca dentro de site ou aplicativo aberto ao público.</p>
+  <pre>Authorization: Bearer SUA_CHAVE</pre>
+
+  <h3>1. Saldo de créditos</h3>
+  <pre>curl {{ endereco }}/api/v1/saldo -H "Authorization: Bearer SUA_CHAVE"</pre>
+
+  <h3>2. Consultas disponíveis e preços</h3>
+  <pre>curl {{ endereco }}/api/v1/tipos -H "Authorization: Bearer SUA_CHAVE"</pre>
+
+  <h3>3. Fazer uma consulta</h3>
+  <pre>curl -X POST {{ endereco }}/api/v1/consultas \
+  -H "Authorization: Bearer SUA_CHAVE" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: pedido-123" \
+  -d '{"tipo": "nacional", "valor": "ABC1D23"}'</pre>
+  <p><b>tipo</b> vem da lista acima. <b>valor</b> é a placa (ou o chassi, quando o campo do tipo for Chassi). <b>renavam</b> só é necessário quando <b>pede_renavam</b> for verdadeiro.</p>
+  <p><b>Idempotency-Key</b> é opcional, mas recomendado: use um código seu, diferente a cada pedido. Se a conexão cair, repita a chamada com o mesmo código e você não paga duas vezes.</p>
+  <p>Algumas consultas demoram. Espere pelo menos 130 segundos antes de desistir.</p>
+
+  <h3>4. Ver o resultado de novo ou acompanhar uma emissão</h3>
+  <pre>curl {{ endereco }}/api/v1/consultas/ID -H "Authorization: Bearer SUA_CHAVE"</pre>
+  <p><b>status</b>: <b>sucesso</b> (pronta), <b>processando</b> (documento em emissão: consulte de novo a cada 15 segundos ou mais, sem custo) ou <b>erro</b> (créditos devolvidos).</p>
+
+  <h3>5. Baixar o PDF</h3>
+  <pre>curl {{ endereco }}/api/v1/consultas/ID/pdf -H "Authorization: Bearer SUA_CHAVE" -o consulta.pdf</pre>
+
+  <h3>Respostas de erro</h3>
+  <p>Vêm com a explicação no campo <b>detail</b>. Nada fica cobrado.</p>
+  <pre>401  chave ausente, inválida ou revogada
+402  créditos insuficientes
+404  consulta não disponível
+409  pedido ainda em andamento, ou PDF ainda não pronto
+422  dados inválidos
+502  o fornecedor não respondeu à consulta
+503  consulta temporariamente indisponível</pre>
+</div>
+{% endblock %}

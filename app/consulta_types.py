@@ -20,6 +20,12 @@ class ConsultaType:
     documentos_exigidos: str = ""
     segmentos_visiveis: str = ""
     custo_apibrasil_centavos: int = 0
+    arquivado: bool = False
+    fornecedor_id: int | None = None
+    api_metodo: str = "POST"
+    api_caminho: str = ""
+    api_codigo: str = ""
+    api_corpo: str = ""
 
     @property
     def custo_apibrasil_reais(self) -> float:
@@ -60,6 +66,12 @@ def _row_to_type(row) -> ConsultaType:
         documentos_exigidos=row["documentos_exigidos"] if "documentos_exigidos" in row.keys() else "",
         segmentos_visiveis=row["segmentos_visiveis"] if "segmentos_visiveis" in row.keys() else "",
         custo_apibrasil_centavos=row["custo_apibrasil_centavos"] if "custo_apibrasil_centavos" in row.keys() else 0,
+        arquivado=bool(row.get("arquivado", 0)),
+        fornecedor_id=row.get("fornecedor_id"),
+        api_metodo=row.get("api_metodo", "POST"),
+        api_caminho=row.get("api_caminho", ""),
+        api_codigo=row.get("api_codigo", ""),
+        api_corpo=row.get("api_corpo", ""),
     )
 
 
@@ -69,13 +81,14 @@ def get_consulta_type(tipo_id: str) -> ConsultaType | None:
         return _row_to_type(row) if row else None
 
 
-def listar_consulta_types(apenas_disponiveis: bool = False) -> list[ConsultaType]:
+def listar_consulta_types(apenas_disponiveis: bool = False, arquivadas: bool = False) -> list[ConsultaType]:
+    """Cards em uso. Com `arquivadas=True`, só os excluídos pelo painel."""
     with db_session() as conn:
-        query = "SELECT * FROM tipos_consulta"
+        query = "SELECT * FROM tipos_consulta WHERE arquivado = %s"
         if apenas_disponiveis:
-            query += " WHERE disponivel = 1"
+            query += " AND disponivel = 1"
         query += " ORDER BY created_at ASC"
-        rows = conn.execute(query).fetchall()
+        rows = conn.execute(query, (int(arquivadas),)).fetchall()
         return [_row_to_type(row) for row in rows]
 
 
@@ -148,6 +161,27 @@ def alternar_disponibilidade(tipo_id: str) -> None:
         )
 
 
-def excluir_consulta_type(tipo_id: str) -> None:
+def arquivar_consulta_type(tipo_id: str) -> None:
+    """"Excluir" no painel: some do site, mas histórico, financeiro e preços especiais continuam."""
     with db_session() as conn:
-        conn.execute("DELETE FROM tipos_consulta WHERE id = %s", (tipo_id,))
+        conn.execute("UPDATE tipos_consulta SET arquivado = 1, disponivel = 0 WHERE id = %s", (tipo_id,))
+
+
+def restaurar_consulta_type(tipo_id: str) -> None:
+    """Volta ao painel desativada: o admin confere antes de ativar."""
+    with db_session() as conn:
+        conn.execute("UPDATE tipos_consulta SET arquivado = 0, disponivel = 0 WHERE id = %s", (tipo_id,))
+
+
+def definir_integracao(
+    tipo_id: str, fornecedor_id: int | None, metodo: str, caminho: str, codigo: str, corpo: str
+) -> None:
+    with db_session() as conn:
+        conn.execute(
+            """
+            UPDATE tipos_consulta
+            SET fornecedor_id = %s, api_metodo = %s, api_caminho = %s, api_codigo = %s, api_corpo = %s
+            WHERE id = %s
+            """,
+            (fornecedor_id, metodo, caminho, codigo, corpo, tipo_id),
+        )

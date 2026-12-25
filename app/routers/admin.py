@@ -4,13 +4,17 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from app.templates import templates
 
+from app import fornecedores
+from app.consulta_formatter import montar_view
 from app.auth import alternar_admin, alternar_operador, get_current_user, listar_usuarios
 from app.config_sistema import atualizar_favicon, atualizar_logo_login, atualizar_nome_sistema, get_configuracoes
 from app.consulta_types import (
     alternar_disponibilidade,
+    arquivar_consulta_type,
     atualizar_consulta_type,
     criar_consulta_type,
-    excluir_consulta_type,
+    definir_integracao,
+    restaurar_consulta_type,
     get_consulta_type,
     listar_consulta_types,
 )
@@ -62,18 +66,39 @@ def _exigir_admin(request: Request):
     return user, None
 
 
+def _pagina_consultas(request: Request, user, editar=None, erro: str | None = None, status_code: int = 200):
+    tipos = listar_consulta_types()
+    return templates.TemplateResponse(
+        request,
+        "admin_consultas.html",
+        {
+            "user": user,
+            "tipos": tipos,
+            "arquivadas": listar_consulta_types(arquivadas=True),
+            "pendencias": {t.id: fornecedores.pendencia(t) for t in tipos},
+            "fornecedores": fornecedores.listar_fornecedores(),
+            "nativos": fornecedores.TIPOS_NATIVOS,
+            "erro": erro,
+            "editar": editar,
+        },
+        status_code=status_code,
+    )
+
+
+def _tipo_ou_404(tipo_id: str):
+    tipo = get_consulta_type(tipo_id)
+    if tipo is None:
+        raise HTTPException(status_code=404, detail="Consulta não encontrada")
+    return tipo
+
+
 @router.get("/admin/consultas", response_class=HTMLResponse)
 def admin_consultas_page(request: Request, erro: str | None = None):
     user, redirect = _exigir_admin(request)
     if redirect:
         return redirect
 
-    tipos = listar_consulta_types()
-    return templates.TemplateResponse(
-        request,
-        "admin_consultas.html",
-        {"user": user, "tipos": tipos, "erro": erro, "editar": None},
-    )
+    return _pagina_consultas(request, user, erro=erro)
 
 
 @router.get("/admin/consultas/{tipo_id}/editar", response_class=HTMLResponse)
@@ -82,16 +107,7 @@ def admin_consulta_editar_form(request: Request, tipo_id: str):
     if redirect:
         return redirect
 
-    tipo_editar = get_consulta_type(tipo_id)
-    if tipo_editar is None:
-        raise HTTPException(status_code=404, detail="Consulta não encontrada")
-
-    tipos = listar_consulta_types()
-    return templates.TemplateResponse(
-        request,
-        "admin_consultas.html",
-        {"user": user, "tipos": tipos, "erro": None, "editar": tipo_editar},
-    )
+    return _pagina_consultas(request, user, editar=_tipo_ou_404(tipo_id))
 
 
 @router.post("/admin/consultas", response_class=HTMLResponse)
@@ -108,25 +124,31 @@ def admin_consulta_criar(
     documentos_exigidos: str = Form(""),
     segmentos: list[str] = Form([]),
     custo_apibrasil_reais: float = Form(0.0),
+    fornecedor_id: str = Form(""),
+    api_metodo: str = Form("POST"),
+    api_caminho: str = Form(""),
+    api_codigo: str = Form(""),
+    api_corpo: str = Form(""),
 ):
     user, redirect = _exigir_admin(request)
     if redirect:
         return redirect
 
     tipo_id = _slugify(nome)
-    if get_consulta_type(tipo_id) is not None:
-        tipos = listar_consulta_types()
-        return templates.TemplateResponse(
-            request,
-            "admin_consultas.html",
-            {
-                "user": user,
-                "tipos": tipos,
-                "erro": f"Já existe uma consulta com identificador '{tipo_id}'. Escolha outro nome.",
-                "editar": None,
-            },
-            status_code=400,
-        )
+    existente = get_consulta_type(tipo_id)
+    if existente is not None:
+        if existente.arquivado:
+            erro = f"Há uma consulta excluída com o identificador '{tipo_id}'. Restaure-a no fim da página ou use outro nome."
+        else:
+            erro = f"Já existe uma consulta com identificador '{tipo_id}'. Escolha outro nome."
+        return _pagina_consultas(request, user, erro=erro, status_code=400)
+
+    integracao = None
+    if not manual and tipo_id not in fornecedores.TIPOS_NATIVOS:
+        try:
+            integracao = fornecedores.validar_integracao(fornecedor_id, api_metodo, api_caminho, api_codigo, api_corpo)
+        except fornecedores.ConfiguracaoInvalida as exc:
+            return _pagina_consultas(request, user, erro=f"{exc} A consulta não foi criada.", status_code=400)
 
     criar_consulta_type(
         id=tipo_id,
@@ -143,6 +165,8 @@ def admin_consulta_criar(
         segmentos_visiveis=",".join(segmentos),
         custo_apibrasil_centavos=round(max(0.0, custo_apibrasil_reais) * 100),
     )
+    if integracao:
+        definir_integracao(tipo_id, *integracao)
     return RedirectResponse(url="/admin/consultas", status_code=303)
 
 
@@ -161,13 +185,25 @@ def admin_consulta_editar(
     documentos_exigidos: str = Form(""),
     segmentos: list[str] = Form([]),
     custo_apibrasil_reais: float = Form(0.0),
+    fornecedor_id: str = Form(""),
+    api_metodo: str = Form("POST"),
+    api_caminho: str = Form(""),
+    api_codigo: str = Form(""),
+    api_corpo: str = Form(""),
 ):
     user, redirect = _exigir_admin(request)
     if redirect:
         return redirect
 
-    if get_consulta_type(tipo_id) is None:
-        raise HTTPException(status_code=404, detail="Consulta não encontrada")
+    tipo = _tipo_ou_404(tipo_id)
+    integracao = None
+    if not manual and tipo_id not in fornecedores.TIPOS_NATIVOS:
+        try:
+            integracao = fornecedores.validar_integracao(fornecedor_id, api_metodo, api_caminho, api_codigo, api_corpo)
+        except fornecedores.ConfiguracaoInvalida as exc:
+            return _pagina_consultas(
+                request, user, editar=tipo, erro=f"{exc} Nada foi alterado.", status_code=400
+            )
 
     atualizar_consulta_type(
         tipo_id=tipo_id,
@@ -183,6 +219,8 @@ def admin_consulta_editar(
         segmentos_visiveis=",".join(segmentos),
         custo_apibrasil_centavos=round(max(0.0, custo_apibrasil_reais) * 100),
     )
+    if integracao:
+        definir_integracao(tipo_id, *integracao)
     return RedirectResponse(url="/admin/consultas", status_code=303)
 
 
@@ -192,8 +230,13 @@ def admin_consulta_toggle(request: Request, tipo_id: str):
     if redirect:
         return redirect
 
-    if get_consulta_type(tipo_id) is None:
-        raise HTTPException(status_code=404, detail="Consulta não encontrada")
+    tipo = _tipo_ou_404(tipo_id)
+    if not tipo.disponivel:
+        motivo = "Restaure a consulta antes de ativar." if tipo.arquivado else fornecedores.pendencia(tipo)
+        if motivo:
+            return RedirectResponse(
+                url=f"/admin/consultas?erro={quote_plus(f'{tipo.nome}: {motivo}')}", status_code=303
+            )
 
     alternar_disponibilidade(tipo_id)
     return RedirectResponse(url="/admin/consultas", status_code=303)
@@ -205,11 +248,139 @@ def admin_consulta_excluir(request: Request, tipo_id: str):
     if redirect:
         return redirect
 
-    if get_consulta_type(tipo_id) is None:
-        raise HTTPException(status_code=404, detail="Consulta não encontrada")
-
-    excluir_consulta_type(tipo_id)
+    _tipo_ou_404(tipo_id)
+    arquivar_consulta_type(tipo_id)
     return RedirectResponse(url="/admin/consultas", status_code=303)
+
+
+@router.post("/admin/consultas/{tipo_id}/restaurar")
+def admin_consulta_restaurar(request: Request, tipo_id: str):
+    user, redirect = _exigir_admin(request)
+    if redirect:
+        return redirect
+
+    _tipo_ou_404(tipo_id)
+    restaurar_consulta_type(tipo_id)
+    return RedirectResponse(url="/admin/consultas", status_code=303)
+
+
+def _pagina_teste(request: Request, user, tipo, **extra):
+    contexto = {
+        "user": user,
+        "tipo": tipo,
+        "fornecedor": fornecedores.get_fornecedor(tipo.fornecedor_id) if tipo.fornecedor_id else None,
+        "pendencia": fornecedores.pendencia(tipo),
+        "valor": "",
+        "erro": None,
+        "view": None,
+    }
+    contexto.update(extra)
+    return templates.TemplateResponse(request, "admin_consulta_testar.html", contexto)
+
+
+def _tipo_testavel(tipo_id: str):
+    tipo = _tipo_ou_404(tipo_id)
+    if tipo.manual or tipo.id in fornecedores.TIPOS_NATIVOS:
+        raise HTTPException(status_code=404, detail="Esta consulta não tem teste pelo painel")
+    return tipo
+
+
+@router.get("/admin/consultas/{tipo_id}/testar", response_class=HTMLResponse)
+def admin_consulta_testar_form(request: Request, tipo_id: str):
+    user, redirect = _exigir_admin(request)
+    if redirect:
+        return redirect
+
+    return _pagina_teste(request, user, _tipo_testavel(tipo_id))
+
+
+@router.post("/admin/consultas/{tipo_id}/testar", response_class=HTMLResponse)
+def admin_consulta_testar(request: Request, tipo_id: str, valor: str = Form(...)):
+    """Chama o fornecedor sem cobrar crédito e sem gravar histórico. O fornecedor pode cobrar."""
+    user, redirect = _exigir_admin(request)
+    if redirect:
+        return redirect
+
+    tipo = _tipo_testavel(tipo_id)
+    try:
+        valor = fornecedores.normalizar_valor(tipo, valor)
+        resultado = fornecedores.consultar(tipo, valor)
+    except fornecedores.ConfiguracaoInvalida as exc:
+        return _pagina_teste(request, user, tipo, valor=valor, erro=str(exc))
+    except APIBrasilError as exc:
+        return _pagina_teste(request, user, tipo, valor=valor, erro=exc.message)
+
+    view = montar_view(resultado)
+    return _pagina_teste(
+        request,
+        user,
+        tipo,
+        valor=valor,
+        view=view,
+        campos_principais=view.campos_principais,
+        secoes=view.secoes,
+        json_tecnico=view.json_tecnico,
+    )
+
+
+def _pagina_fornecedores(request: Request, user, editar=None, erro: str | None = None, status_code: int = 200):
+    return templates.TemplateResponse(
+        request,
+        "admin_fornecedores.html",
+        {"user": user, "fornecedores": fornecedores.listar_fornecedores(), "editar": editar, "erro": erro},
+        status_code=status_code,
+    )
+
+
+@router.get("/admin/fornecedores", response_class=HTMLResponse)
+def admin_fornecedores_page(request: Request, editar: int | None = None):
+    user, redirect = _exigir_admin(request)
+    if redirect:
+        return redirect
+
+    fornecedor = fornecedores.get_fornecedor(editar) if editar else None
+    if fornecedor:
+        fornecedor.pop("token_cifrado")
+    return _pagina_fornecedores(request, user, editar=fornecedor)
+
+
+@router.post("/admin/fornecedores", response_class=HTMLResponse)
+def admin_fornecedor_salvar(
+    request: Request,
+    fornecedor_id: int | None = Form(None),
+    nome: str = Form(...),
+    base_url: str = Form(...),
+    auth_tipo: str = Form("bearer"),
+    auth_nome: str = Form(""),
+    chave: str = Form(""),
+    timeout_segundos: int = Form(60),
+):
+    user, redirect = _exigir_admin(request)
+    if redirect:
+        return redirect
+
+    try:
+        fornecedores.salvar_fornecedor(
+            fornecedor_id, nome, base_url, auth_tipo, auth_nome, chave, timeout_segundos
+        )
+    except fornecedores.ConfiguracaoInvalida as exc:
+        # A chave digitada não volta para a tela.
+        editar = {
+            "id": fornecedor_id, "nome": nome, "base_url": base_url, "auth_tipo": auth_tipo,
+            "auth_nome": auth_nome, "timeout_segundos": timeout_segundos,
+        }
+        return _pagina_fornecedores(request, user, editar=editar, erro=str(exc), status_code=400)
+    return RedirectResponse(url="/admin/fornecedores", status_code=303)
+
+
+@router.post("/admin/fornecedores/{fornecedor_id}/toggle")
+def admin_fornecedor_toggle(request: Request, fornecedor_id: int):
+    user, redirect = _exigir_admin(request)
+    if redirect:
+        return redirect
+
+    fornecedores.alternar_fornecedor(fornecedor_id)
+    return RedirectResponse(url="/admin/fornecedores", status_code=303)
 
 
 @router.get("/admin/usuarios", response_class=HTMLResponse)

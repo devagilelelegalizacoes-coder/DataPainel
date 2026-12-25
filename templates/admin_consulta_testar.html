@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Testar: {{ tipo.nome }} - {{ get_config().nome_sistema }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <a href="/admin/consultas" class="back-link">&larr; Voltar para Administrar Consultas</a>
+  <h1>Testar: {{ tipo.nome }}</h1>
+  <p class="muted">{% if fornecedor %}Fornecedor: {{ fornecedor.nome }}.{% endif %} O teste não usa créditos do sistema, mas <strong>o fornecedor pode cobrar</strong> por ele.</p>
+</div>
+
+{% if pendencia %}<p class="alert alert-error">{{ pendencia }}</p>{% endif %}
+{% if erro %}<p class="alert alert-error">O teste falhou: {{ erro }} Um cliente não seria cobrado.</p>{% endif %}
+
+<div class="detalhe-card admin-form-card">
+  <form method="post" action="/admin/consultas/{{ tipo.id }}/testar" class="admin-form" onsubmit="this.querySelector('button').disabled = true;">
+    <label>{{ tipo.campo_label }}</label>
+    <input type="text" name="valor" required placeholder="{{ tipo.campo_placeholder }}" value="{{ valor }}">
+    <div class="admin-form-actions">
+      <button type="submit" class="btn-primary btn-sm" {% if pendencia %}disabled{% endif %}>Testar</button>
+      <a href="/admin/consultas/{{ tipo.id }}/editar" class="btn-link">Editar a consulta</a>
+    </div>
+  </form>
+</div>
+
+{% if view %}
+<p class="alert alert-success">O fornecedor respondeu. Confira os dados abaixo antes de ativar a consulta: é isso que o cliente verá.</p>
+{% include "_resultado.html" %}
+{% endif %}
+{% endblock %}

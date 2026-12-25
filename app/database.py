@@ -53,6 +53,40 @@ CREATE TABLE IF NOT EXISTS tipos_consulta (
     created_at TIMESTAMP(0) NOT NULL DEFAULT (timezone('utc', now()))
 );
 
+CREATE TABLE IF NOT EXISTS fornecedores (
+    id SERIAL PRIMARY KEY,
+    nome TEXT NOT NULL,
+    base_url TEXT NOT NULL,
+    auth_tipo TEXT NOT NULL DEFAULT 'bearer',
+    auth_nome TEXT NOT NULL DEFAULT '',
+    token_cifrado TEXT NOT NULL,
+    timeout_segundos INTEGER NOT NULL DEFAULT 60,
+    ativo INTEGER NOT NULL DEFAULT 1,
+    created_at TIMESTAMP(0) NOT NULL DEFAULT (timezone('utc', now()))
+);
+
+CREATE TABLE IF NOT EXISTS api_chaves (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users (id),
+    nome TEXT NOT NULL DEFAULT '',
+    prefixo TEXT NOT NULL,
+    chave_hash TEXT NOT NULL UNIQUE,
+    criada_por INTEGER NOT NULL REFERENCES users (id),
+    ultimo_uso_em TIMESTAMP(0),
+    revogada_em TIMESTAMP(0),
+    created_at TIMESTAMP(0) NOT NULL DEFAULT (timezone('utc', now()))
+);
+
+CREATE TABLE IF NOT EXISTS api_pedidos (
+    user_id INTEGER NOT NULL REFERENCES users (id),
+    referencia TEXT NOT NULL,
+    tipo TEXT NOT NULL,
+    valor TEXT NOT NULL,
+    consulta_id INTEGER,
+    created_at TIMESTAMP(0) NOT NULL DEFAULT (timezone('utc', now())),
+    PRIMARY KEY (user_id, referencia)
+);
+
 CREATE TABLE IF NOT EXISTS precos_segmento (
     tipo_profissional TEXT NOT NULL,
     tipo_consulta_id TEXT NOT NULL,
@@ -488,10 +522,11 @@ SEED_TIPOS_CONSULTA = [
 ]
 
 
-def _seed_tipos_consulta(conn: psycopg.Connection) -> None:
+def _seed_tipos_consulta(conn: psycopg.Connection) -> bool:
+    """Devolve True só numa instalação nova, quando a tabela estava vazia."""
     total = conn.execute("SELECT COUNT(*) AS n FROM tipos_consulta").fetchone()["n"]
     if total > 0:
-        return
+        return False
     with conn.cursor() as cur:
         cur.executemany(
             """
@@ -501,12 +536,14 @@ def _seed_tipos_consulta(conn: psycopg.Connection) -> None:
             """,
             SEED_TIPOS_CONSULTA,
         )
+    return True
 
 
-def _ensure_seed_row(conn: psycopg.Connection, tipo_id: str) -> None:
+def _ensure_seed_row(conn: psycopg.Connection, tipo_id: str) -> bool:
+    """Devolve True quando o card foi criado agora."""
     existe = conn.execute("SELECT 1 FROM tipos_consulta WHERE id = %s", (tipo_id,)).fetchone()
     if existe:
-        return
+        return False
     row = next((t for t in SEED_TIPOS_CONSULTA if t[0] == tipo_id), None)
     if row:
         conn.execute(
@@ -517,6 +554,7 @@ def _ensure_seed_row(conn: psycopg.Connection, tipo_id: str) -> None:
             """,
             row,
         )
+    return row is not None
 
 
 def _ensure_tipo_ativo(conn: psycopg.Connection, tipo_id: str) -> None:
@@ -647,6 +685,7 @@ def init_db() -> None:
         _ensure_column(conn, "consultas", "anexo_tamanho_original", "anexo_tamanho_original INTEGER")
         _ensure_column(conn, "consultas", "custo_apibrasil_centavos", "custo_apibrasil_centavos INTEGER")
         _ensure_column(conn, "consultas", "fornecedor_id", "fornecedor_id TEXT")
+        _ensure_column(conn, "consultas", "api_chave_id", "api_chave_id INTEGER REFERENCES api_chaves (id)")
         _ensure_column(conn, "users", "is_admin", "is_admin INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "users", "is_operador", "is_operador INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "users", "status", "status TEXT NOT NULL DEFAULT 'aprovado'")
@@ -670,7 +709,15 @@ def init_db() -> None:
         _ensure_column(conn, "configuracoes_sistema", "saldo_minimo_uniao21_centavos", "saldo_minimo_uniao21_centavos INTEGER NOT NULL DEFAULT 5000")
         _ensure_column(conn, "orcamentos", "custo_creditos", "custo_creditos INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "orcamentos", "custo_fornecedor_centavos", "custo_fornecedor_centavos INTEGER NOT NULL DEFAULT 0")
-        _seed_tipos_consulta(conn)
+        _ensure_column(conn, "tipos_consulta", "arquivado", "arquivado INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "tipos_consulta", "fornecedor_id", "fornecedor_id INTEGER REFERENCES fornecedores (id)")
+        _ensure_column(conn, "tipos_consulta", "api_metodo", "api_metodo TEXT NOT NULL DEFAULT 'POST'")
+        _ensure_column(conn, "tipos_consulta", "api_caminho", "api_caminho TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "tipos_consulta", "api_codigo", "api_codigo TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "tipos_consulta", "api_corpo", "api_corpo TEXT NOT NULL DEFAULT ''")
+        # Ativar e marcar como manual vale só na criação do card. Repetir a cada reinício desfazia
+        # o que o admin tinha desativado no painel.
+        instalacao_nova = _seed_tipos_consulta(conn)
         _ensure_configuracoes(conn)
         _ensure_seed_row(conn, "nacional")
         _ensure_seed_row(conn, "estadual")
@@ -678,7 +725,8 @@ def init_db() -> None:
         _ensure_seed_row(conn, "analitico-veicular")
         _ensure_seed_row(conn, "veicular-agrupados")
         _ensure_seed_row(conn, "relatorio-veicular")
-        _ensure_tipo_ativo(conn, "leilao")
+        if instalacao_nova:
+            _ensure_tipo_ativo(conn, "leilao")
         _ensure_seed_row(conn, "csv-completa")
         _ensure_seed_row(conn, "apiplacas-completa")
         _ensure_seed_row(conn, "apiplacas-basico-fipe")
@@ -707,11 +755,11 @@ def init_db() -> None:
                 (centavos, tipo_id),
             )
         _ensure_debitos_v4_migrado(conn)
-        _ensure_tipo_manual(conn, "score-veicular")
-        _ensure_seed_row(conn, "codigo-seguranca-atpve")
-        _ensure_tipo_manual(conn, "codigo-seguranca-atpve")
-        _ensure_seed_row(conn, "codigo-seguranca-crlv")
-        _ensure_tipo_manual(conn, "codigo-seguranca-crlv")
+        if instalacao_nova:
+            _ensure_tipo_manual(conn, "score-veicular")
+        for tipo_id in ("codigo-seguranca-atpve", "codigo-seguranca-crlv"):
+            if _ensure_seed_row(conn, tipo_id) or instalacao_nova:
+                _ensure_tipo_manual(conn, tipo_id)
         _ensure_campos_incluidos(conn)
         _ensure_tipos_uniao21(conn)
         _ensure_admin_exists(conn)
